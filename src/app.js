@@ -731,7 +731,7 @@ function wp(i) {
       const basicP = !P.feature && !P.scene && !P.carried && !P.mark && (P.v.cpW || 0) < 0.5;
       const mark = jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && r() < 0.06 ? (r() < 0.5 ? 'ff' : 'rew') : null;
       const circP = basicP && Math.abs(P.v.kap) >= 0.95 * PI && P.v.poly < 0.4 && (P.v.sph || 0) < 0.3 && (P.v.coilR || 0) < 0.15 && (P.v.radial || 0) < 0.2;
-      const ecl = !mark && !jack && !carry && (FORCE_ECL ? basicP && i > 1 : circP && r() < 0.12);   // 円の派生：12%で月蝕
+      const ecl = !mark && !jack && !carry && (FORCE_ECL ? basicP && i > 1 : circP && r() < 0.03);   // 円の派生：3%で月蝕（激レア）
       if (jack) {
         JACK[jack](W, r); W.feature = JACK[jack].feature; W.fstep = JACK[jack].step; W.jack = jack;
         stagger(W, P, ['color', 'shape', 'layers', 'style', 'fx', 'cam'], r, 0.5);
