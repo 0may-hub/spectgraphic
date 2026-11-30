@@ -1427,13 +1427,16 @@ function loadSong(key) {
   })().catch(e => { songLoads[key] = null; throw e; });
 }
 // 再生位置：clockBase（とめた時点までの合計）＋ 再生を始めてからの時間。曲は60秒でくり返す
-let playing = false, stopped = false, clockBase = 0, t0 = 0;
-const clockNow = () => playing ? clockBase + Math.max(0, actx.currentTime - t0) : clockBase;
+// 早回し・巻き戻し（レコードの回転）：rate 倍の速さで再生する。曲の位置（clock）は rate 倍で進むので、ビジュアルは拍にそろったまま
+let playing = false, stopped = false, clockBase = 0, t0 = 0, rate = 1, semis = 0, pendingRate = null;
+function applyRate() { clockBase = pendingRate.tb; t0 = pendingRate.at; rate = pendingRate.rate; semis = pendingRate.semis; pendingRate = null; }
+function clockNow() { if (!playing) return clockBase; if (pendingRate && actx.currentTime >= pendingRate.at) applyRate(); return clockBase + Math.max(0, actx.currentTime - t0) * rate; }
+function audioAt(S) { return pendingRate && S >= pendingRate.tb ? pendingRate.at + (S - pendingRate.tb) / pendingRate.rate : t0 + (S - clockBase) / rate; }   // 曲の位置 → 音の時刻
 function startAudio() {
   const buf = songBufs[SG.key];
   songSrc = actx.createBufferSource(); songSrc.buffer = buf;
   songSrc.loop = true; songSrc.loopStart = 0; songSrc.loopEnd = Math.min(DUR, buf.duration);
-  songSrc.connect(analyser);
+  songSrc.connect(analyser); songSrc.playbackRate.value = rate;
   t0 = actx.currentTime + 0.06;
   songSrc.start(t0, clockBase % DUR);
   motifDone.clear(); motifTick();
@@ -1447,7 +1450,7 @@ function motifTick() {
     const S = L * DUR + ev.t, key = SG.key + ':' + L + ':' + ev.t;
     if (S < c - 0.02 || S - c > 2 || motifDone.has(key) || (pendingSwitch && S >= pendingSwitch.tb - 0.01)) continue;
     motifDone.add(key);
-    const at = t0 + (S - clockBase), h = ev.id === 'fuji' ? CFG.hold : CONS_HOLD, r = 0.012;
+    const at = audioAt(S), h = ev.id === 'fuji' ? CFG.hold : CONS_HOLD, r = 0.012;
     const bf = motifBuffer(ev.id), src = actx.createBufferSource(); src.buffer = bf; src.loop = !bf.tonal;
     const g = actx.createGain();
     if (bf.tonal) { g.gain.value = FUJI_LEVEL; src.connect(g); g.connect(analyser); src.start(Math.max(actx.currentTime, at), Math.max(0, actx.currentTime - at)); }   // 和音は、そのまま鳴らす（音の中に立ち上がりと余韻）
@@ -1455,11 +1458,12 @@ function motifTick() {
       g.gain.value = 0; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(FUJI_LEVEL, at + r); g.gain.setValueAtTime(FUJI_LEVEL, at + r + h); g.gain.linearRampToValueAtTime(0, at + 2 * r + h);
       src.connect(g); g.connect(analyser); src.start(Math.max(actx.currentTime, at - 0.05)); src.stop(at + 2 * r + h + 0.05);
     }
-    src._at = Math.max(actx.currentTime, at - 0.05); motifNodes.push(src, g); if (motifNodes.length > 24) motifNodes.splice(0, motifNodes.length - 24);
+    src._at = Math.max(actx.currentTime, at - 0.05); src._key = key; motifNodes.push(src, g); if (motifNodes.length > 24) motifNodes.splice(0, motifNodes.length - 24);
   }
 }
 function stopAudio() {
   clockBase = clockNow();
+  if (pendingRate) { rate = pendingRate.rate; semis = pendingRate.semis; pendingRate = null; }   // 止めたときは、予約していた速さをすぐ使う
   for (const n of [songSrc, ...motifNodes]) { if (!n) continue; try { if (n.stop) n.stop(); } catch (e) {} try { n.disconnect(); } catch (e) {} }
   if (pendingSwitch) { try { pendingSwitch.src.stop(); } catch (e) {} pendingSwitch = null; }
   songSrc = null; motifNodes = [];
@@ -1881,6 +1885,7 @@ FEATURES.sailfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 1; }, (W, 
 FEATURES.oarfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 2; }, (W, r) => { FEATURES.fish[1](W, r); W.L[0].kp1 = 1; W.L[0].p = P_OAR; W.L[0].h = 1.15; W.L[0].bs = 0.3; W.v.yawAmp = 0.2; }];   // とさかは音が小さくても長く
 // 合体：分裂した並びのまま、つぎの形になる（ソフトクリームは1つずつフレーバーがちがう）
 const FORCE_JACK = new URLSearchParams(location.search).get('jack') || '';   // 確認用
+const FORCE_MARK = new URLSearchParams(location.search).get('mark') || '';   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
 const JACK = {
   cream: Object.assign((W, r) => { FEATURES.tornado[0](W, r); FEATURES.tornado[1](W, r);
     const rs = W.L[0].rs; W.L[1] = { ...W.L[2], kp1: PI, p: FLAVORS.choco }; W.L[2].p = FLAVORS.vanilla; W.L[0].rs = rs; W.flavor = 'all'; }, { feature: 'tornado', step: 1 }),
@@ -2003,7 +2008,8 @@ function wp(i) {
       W.lock = { yaw: 0, roll: 0, spin: 0, twPh: 0, coilPh: 0 }; W.motifT = motifAbs(i); W.scene = 'cons'; W.cons = id;
     } else if (mood === 'dropCam') {   // サビの間の小節：カメラだけ動く（特徴的なグラフィックの間はそのまま）
       W.feature = P.feature; W.fstep = P.fstep; W.flavor = P.flavor; W.lockTall = P.lockTall; W.tallSwap = P.tallSwap; W.carryOut = P.carryOut; W.carried = P.carried;
-      if (!P.feature || ['dna', 'uni', 'cylinder', 'torus', 'baran', 'kurage', 'gear', 'saturn', 'infinity', 'aurora', 'crown', 'sakura'].includes(P.feature)) {
+      if (P.mark) { W.mark = P.mark; W.markL1 = P.markL1; W.lock = { spin: 0, roll: 0, yaw: 0 }; }   // マークは向きを変えない
+      else if (!P.feature || ['dna', 'uni', 'cylinder', 'torus', 'baran', 'kurage', 'gear', 'saturn', 'infinity', 'aurora', 'crown', 'sakura'].includes(P.feature)) {
         const ms = ['orbit', 'roll', 'zoom', 'tilt', 'flip', 'roll'], n = 1 + (r() < 0.5 ? 1 : 0);
         shuffle(ms, r).slice(0, n).forEach(m => MOVES[m](W, r, moodOf('drop')));
       }
@@ -2031,11 +2037,27 @@ function wp(i) {
         const n = W.v.cpW > 0.5 ? W.v.cpN : 0, pj = { 2: 0.15, 4: 0.25, 8: 0.35, 16: 0.5 }[n] || 0;
         if (n && (FORCE_JACK || r() < pj)) jack = FORCE_JACK && JACK[FORCE_JACK] ? FORCE_JACK : pick(r, Object.keys(JACK));
       }
+      // 早回し・巻き戻し：三角形になったら、50%で2つに分かれて、右向き（早回し）か左向き（巻き戻し）のマークに
+      const basicP = !P.feature && !P.scene && !P.carried && !P.mark && Math.abs(P.v.kap) >= 0.95 * PI && (P.v.sph || 0) < 0.3 && (P.v.coilR || 0) < 0.15 && (P.v.radial || 0) < 0.2 && (P.v.cpW || 0) < 0.5;
+      const triP = basicP && P.v.poly > 0.6 && Math.round(P.v.sides) === 3;
+      const mark = jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : triP && r() < 0.5 ? (r() < 0.5 ? 'ff' : 'rew') : null;
       if (jack) {
         JACK[jack](W, r); W.feature = JACK[jack].feature; W.fstep = JACK[jack].step; W.jack = jack;
         stagger(W, P, ['color', 'shape', 'layers', 'style', 'fx', 'cam'], r, 0.5);
+      } else if (mark) {
+        const d = 0.118, L = { ...W.L[0], a: 1, rot: 0, us: 0, sc: 1, cr: 1, oy: 0 };
+        W.mark = mark; W.markL1 = { ...P.L[1] };
+        Object.assign(W.v, { poly: 1, sides: 3, polyRot: mark === 'ff' ? -PI / 2 : PI / 2, spinSpd: 0, twist: 0, twSpd: 0, trail: 0, fly: 0, mirror: 0, echo: 0, layerDepth: 0, dual: 0,
+          coilR: 0, radial: 0, sph: 0, bar: 0.34, count: 120, pitch: 0.04, fov: 28, zoom: 1, tx: 0, ty: 0, tz: 0, yawK: 0, rollK: 0, yawAmp: 0.04, camLive: 0.3 });   // 正面から、短い棒で「⏩」の形が読めるように
+        Object.assign(W.v, STYLES[pick(r, ['bar', 'thin', 'outline', 'bar'])]);   // 頂点が右（左）を向く
+        W.L = [{ ...L, ox: -d }, { ...L, ox: d }, { ...W.L[2], a: 0 }];
+        W.lock = { spin: 0, roll: 0, yaw: 0 };
+        stagger(W, P, ['shape', 'layers', 'cam'], r, 0.35);
       } else {
       if (carry) {}
+      else if (P.mark) {   // マークのあとは、1つの三角形にもどる
+        W.L = [{ ...W.L[0], ox: 0, cr: 0 }, { ...P.markL1 }, W.L[2]]; order.push('layers');
+      }
       else if (P.carried) {   // その次の変化で、ゆっくり1つにまとまる
         W.v.cpW = 0; W.L.forEach(l => Object.assign(l, { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, cr: 0 })); order.push('split', 'layers');
       }
@@ -2244,6 +2266,21 @@ function progFrame(c) {
   if (si !== progSec) { progSec = si; progSpans.forEach((el, k) => el.classList.toggle('on', k === si)); }
 }
 buildProg();
+// 早回し・巻き戻し：半音ずつ（上下5まで）。次の小節の頭で、テンポとキーが一緒に変わる
+const SEMI_MAX = 5;
+function shiftKey(d) {
+  if (!playing) return 0;
+  const cur = pendingRate ? pendingRate.semis : semis, next = Math.max(-SEMI_MAX, Math.min(SEMI_MAX, cur + d));
+  if (next === cur) return 0;
+  const nr = Math.pow(2, next / 12), srcs = [songSrc, pendingSwitch && pendingSwitch.src].filter(Boolean);
+  if (pendingRate) { pendingRate.rate = nr; pendingRate.semis = next; for (const s of srcs) { s.playbackRate.cancelScheduledValues(pendingRate.at); s.playbackRate.setValueAtTime(nr, pendingRate.at); } return d; }
+  const c = clockNow(); let tb = Math.ceil((c + 0.004) / BAR) * BAR, at = t0 + (tb - clockBase) / rate;
+  if (at < actx.currentTime + 0.004) { at = actx.currentTime + 0.004; tb = clockBase + (at - t0) * rate; }
+  pendingRate = { tb, at, rate: nr, semis: next };
+  for (const s of srcs) s.playbackRate.setValueAtTime(nr, at);
+  for (const n of motifNodes) if (n._key && n._at >= at - 0.01) { try { n.stop(); } catch (e) {} motifDone.delete(n._key); }   // 形の音は、新しい速さで予約しなおす
+  return d;
+}
 // はじめるとき：曲を決めて、最初から
 function useSong(key) {
   if (playing) stopAudio();
@@ -2258,8 +2295,9 @@ function switchTo(key) {
   const c = clockNow();
   let tb = Math.ceil((c + 0.004) / BAR) * BAR;
   if (Math.round((tb % DUR) / BAR) === 15) tb += BAR;   // 形の音の小節の途中では切りかえない（サビの頭で）
-  const at = t0 + (tb - clockBase), st = Math.max(at, actx.currentTime + 0.004), off = (tb + (st - at)) % DUR;
+  const at = audioAt(tb), rr = pendingRate && tb >= pendingRate.tb ? pendingRate.rate : rate, st = Math.max(at, actx.currentTime + 0.004), off = (tb + (st - at) * rr) % DUR;
   const src = actx.createBufferSource(); src.buffer = songBufs[key]; src.loop = true; src.loopStart = 0; src.loopEnd = Math.min(DUR, src.buffer.duration);
+  src.playbackRate.value = rr; if (pendingRate && pendingRate.tb > tb) src.playbackRate.setValueAtTime(pendingRate.rate, pendingRate.at);   // 速さは引き継ぐ
   src.connect(analyser); src.start(st, off);
   if (songSrc) { try { songSrc.stop(st); } catch (e) {} }
   if (pendingSwitch && pendingSwitch.src) { try { pendingSwitch.src.stop(); } catch (e) {} }
@@ -2335,7 +2373,7 @@ const FEAT_NAMES = [['dna', 'DNA'], ['hanabi', '花火'], ['kami', '噛み合わ
 const ZK_GROUPS = [
   { n: '★ 基本の形', items: [['b:hz', '地平線'], ['b:arc', '弧'], ['b:circle', '円'], ['b:incircle', '内向きの円'], ['b:tri', '三角形'], ['b:sq', '四角形'], ['b:penta', '五角形'], ['b:hexa', '六角形'], ['b:octa', '八角形']] },
   { n: '★★ 特徴的なグラフィック', items: [['fuji', '富士山'], ...FEAT_NAMES] },
-  { n: '★★★ レア', items: [['uni_split', 'うにの分裂'], ['sailfish', 'バショウカジキ'], ['oarfish', 'リュウグウノツカイ'],
+  { n: '★★★ レア', items: [['ff', '早回し'], ['rew', '巻き戻し'], ['uni_split', 'うにの分裂'], ['sailfish', 'バショウカジキ'], ['oarfish', 'リュウグウノツカイ'],
     ...FLAVOR_KEYS.map(f => ['cream_' + f, `ソフトクリーム（${{ vanilla: 'バニラ', choco: 'チョコ', strawberry: 'いちご', matcha: '抹茶', mix: 'ミックス' }[f]}）`]),
     ...Object.values(MOTIFS).map(M => [M.zk, M.n])] },
   { n: '★★★★ 激レア', items: [['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
@@ -2357,6 +2395,7 @@ function subjectsAt(c, Q) {
   if (Q.motif) { const { id, d } = Q.motif; if (id === 'fuji') { if (d >= -0.02 && d < 0.45) add('fuji_hidden'); } else if (d >= -0.02 && d < 1.0) add(MOTIFS[id].zk); }
   const B = wp(tc), A = tc > 0 ? wp(tc - 1) : null, x = clamp((c - B.s) / Math.max(1e-3, B.e - B.s)), W = x >= 0.5 || !A ? B : A;
   if (W.scene === 'fuji' && (W !== B || x > 0.6)) add('fuji');
+  if (W.mark && (W !== B || x > 0.6)) { add(W.mark); return [...out]; }   // 早回し・巻き戻しのマーク
   const f = W.feature, cpOn = (Q.cpW || 0) > 0.5 && (Q.cpPh ?? 1) > 0.5;
   if (f) {
     if (W.jack) { if (W.jack === 'cream') { for (let k = 0; k < Math.min(5, Q.cpN || 1); k++) add('cream_' + FLAVOR_KEYS[k]); } else add(f); }   // 合体：写っているものの欄が一度に埋まる
@@ -2384,6 +2423,7 @@ async function capture() {
   const Q = lastQ, aspect = curAspect, A = ASPECTS[aspect], sids = subjectsAt(clockNow(), Q);
   const to = sids.map(id => (TRIGGERS[SG.key] || {})[id]).find(Boolean);
   if (to) switchTo(to);   // きっかけの形：次の小節の頭で、べつの曲へ（撮る処理より先に予約）
+  const mk = sids.includes('ff') ? 1 : sids.includes('rew') ? -1 : 0, shifted = mk ? shiftKey(mk) : 0;   // 早回し・巻き戻し
   $('frame').classList.remove('shutter'); void $('frame').offsetWidth; $('frame').classList.add('shutter');
   try {
     let c = null;
@@ -2407,6 +2447,8 @@ async function capture() {
         : fresh.length ? `図鑑に「${ZK_NAME[fresh[0]]}」が入りました！` : `「${ZK_NAME[sids[0]]}」の写真を新しくしました`);
       if ($('zukan').classList.contains('show')) renderZukan();
       if (to) setTimeout(() => toast(`♪「${SONGS[to].name}」の曲へ`), 1500);
+      if (mk) setTimeout(() => { const sm = pendingRate ? pendingRate.semis : semis, bpm = Math.round(112 * Math.pow(2, sm / 12));
+        toast(shifted ? `${mk > 0 ? '⏩ 早回し' : '⏪ 巻き戻し'}：キー${sm > 0 ? '+' : ''}${sm}・テンポ${bpm}` : mk > 0 ? '⏩ これ以上は速くなりません' : '⏪ これ以上はおそくなりません'); }, to ? 3000 : 1500);
     }, 560);
   } catch (e) { toast('キャプチャーできませんでした。もう一度お試しください'); }
   capBusy = false;
@@ -2605,7 +2647,7 @@ requestAnimationFrame(frame);
 
 // テスト用
 window.__asg = {
-  get SONG() { return SG; }, get PLAN() { return PLAN; }, MOODS, MOTIFS, motifsOf, switchTo, pending: () => pendingSwitch && { key: pendingSwitch.key, tb: pendingSwitch.tb }, subjectsAt: () => subjectsAt(clockNow(), lastQ), JACK, useSong, songBufs, wp, evalQ, FUJI, CFG, STYLES,
+  get SONG() { return SG; }, get PLAN() { return PLAN; }, MOODS, MOTIFS, motifsOf, switchTo, shiftKey, rateInfo: () => ({ rate, semis, pending: pendingRate && { ...pendingRate } }), pending: () => pendingSwitch && { key: pendingSwitch.key, tb: pendingSwitch.tb }, subjectsAt: () => subjectsAt(clockNow(), lastQ), JACK, useSong, songBufs, wp, evalQ, FUJI, CFG, STYLES,
   state: () => ({ playing, stopped, clock: clockNow(), zk: ZK.size, tc, aspect: curAspect, capLevel, scaleLv, gapEma, jsEma, ctx: actx && actx.state, cw: cv.width, ch: cv.height }),
   curves: () => ({ disp: Array.from(dispC), db: liveDb.slice() }),
   capture, zk: () => [...ZK.keys()], openZukan, openShot, lastQ: () => lastQ,
