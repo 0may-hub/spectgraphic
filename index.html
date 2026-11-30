@@ -183,9 +183,15 @@
     .gi { margin-bottom: 8px; }
     #gallery .gh { padding: 12px 14px; }
   }
+  #zdGo { display: block; margin: 10px auto 4px; padding: 10px 18px; font-size: 14px; letter-spacing: .08em; }
+  #zdGo[hidden] { display: none; }
+  #backBtn { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 46px); transform: translateX(-50%); z-index: 30; display: none; padding: 8px 16px; border-radius: 999px;
+    background: rgba(10,12,20,.72); color: #fff; border: 1px solid rgba(255,255,255,.35); font-size: 13px; letter-spacing: .06em; backdrop-filter: blur(6px); }
+  body.canBack.playing #backBtn, body.canBack.paused #backBtn { display: block; }
 </style>
 </head>
 <body class="intro">
+<button id="backBtn">↩ もとの場面へ</button>
 <header>
   <div class="brand"><b>AudioSpectGraphic</b><span>音からビジュアルをつくる</span></div>
   <span><button class="hlink" id="hGal" hidden>みんなの作品</button></span>
@@ -218,6 +224,7 @@
         <button class="ghost" id="zdBack">‹ 図鑑にもどる</button>
         <img id="zdImg" alt="">
         <div class="zdCap"><b id="zdName"></b><small id="zdDate"></small></div>
+        <button class="primary" id="zdGo" hidden>▶ この場面へもどる</button>
         <div id="sheet">
           <input id="title" maxlength="24" placeholder="タイトル（なしでもOK・画像の左下に入ります）" enterkeyhint="done" autocomplete="off">
           <div class="btns">
@@ -357,7 +364,8 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const SAMP = 241;            // 形の線の細かさ
 const HIST = 220;            // 過去の山並み（時間の奥行き・残響）
 const ROWS = 4 + HIST;       // 0:いま 1:ゆっくり 2:ピーク 3:予備 4〜:過去
-const TMAX = 20;             // 時間の奥行きのコピー数（最大）
+const TMAX = 20;             // 時間の奥行きのコピー数（ふつう）。山脈・グリッドは Q.trailN で増やす（最大 TMAX2）
+const TMAX2 = 48;
 const NSTAR = 4000;
 const HW = 0.504;
 const TAU_E = Math.PI * 2;            // 棒の高さの基準（地平線の長さ2に対して。ポスターと同じ比率）
@@ -373,6 +381,8 @@ const M4 = {
     const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
     return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
   },
+  rotY(a) { const m = M4.id(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m; },
+  trans(x, y, z) { const m = M4.id(); m[12] = x; m[13] = y; m[14] = z; return m; },
   rotZ(a) { const m = M4.id(), c = Math.cos(a), s = Math.sin(a); m[0] = c; m[1] = s; m[4] = -s; m[5] = c; return m; },
   shift(x, y) { const m = M4.id(); m[12] = x; m[13] = y; return m; },
   mirrorY(y0) { const m = M4.id(); m[5] = -1; m[13] = 2 * y0; return m; },
@@ -1135,20 +1145,22 @@ function engRender(E, Q, W, H, target) {
     gl.uniform3fv(U.uPeakC, dark > 0.5 ? mixC3(c1, [1, 1, 1], 0.5) : c1);
     gl.uniform1f(U.uCap, o.flat ? 0 : Q.cap); gl.uniform1f(U.uPeak, o.flat ? 0 : Q.peak); gl.uniform1f(U.uSpine, o.flat || o.refl ? 0 : Q.spine || 0);
     gl.uniform1f(U.uFlat, o.flat ? 1 : 0); gl.uniform1f(U.uA, o.a);
-    gl.uniform1f(U.uRefl, o.refl || 0); gl.uniformMatrix4fv(U.uM, false, o.refl ? MIR : o.m || I);
+    const RY = L.yr > 0.001 ? M4.mul(M4.trans(0, 0, zc), M4.mul(M4.rotY(L.yr * Math.PI / 2), M4.trans(0, 0, -zc))) : null, mY = RY ? (o.m ? M4.mul(RY, o.m) : RY) : o.m;   // グリッド：90度まわした山脈
+    gl.uniform1f(U.uRefl, o.refl || 0); gl.uniformMatrix4fv(U.uM, false, o.refl ? MIR : mY || I);
     gl.uniform1f(U.uFloorY, floorY); gl.uniform1f(U.uRLen, HW * 1.08); gl.uniform1f(U.uRipK, ripK);
     gl.bindVertexArray(sh.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, SAMP * 2);
   };
   for (let j = 0; j < 3; j++) { const sh = shapes[j], gl2 = gl; gl2.bindBuffer(gl.ARRAY_BUFFER, E.strips[j].pb); gl2.bufferSubData(gl.ARRAY_BUFFER, 0, sh.P); gl2.bindBuffer(gl.ARRAY_BUFFER, E.strips[j].nb); gl2.bufferSubData(gl.ARRAY_BUFFER, 0, sh.N); }
   const reflA = Q.refl * floorA * (dark > 0.5 ? 0.5 : 0.3) * (1 - Q.trail);
   // 時間の奥行き（過去の山並みのコピー）：遠いものから
-  const nT = Q.trail * TMAX, trailRows = Q.trailRows || [];
+  const TN = Math.min(TMAX2, Q.trailN || TMAX), nT = Q.trail * TN, trailRows = Q.trailRows || [];
+  const zc = -0.5 * (nT + 1) * Q.trailDz;   // グリッドの中心（奥行きのまん中）
   for (const j of order) {
     const L = Q.L[j]; if (L.a <= 0.003) continue;
     if (nT > 0.01 && copies.length === 1) {
       const list = [];
       for (let k = Math.ceil(nT); k >= 1; k--) {
-        const tm = Q.trailMode || 0, z = -Q.trailDir * k * Q.trailDz * (1 - tm), a = L.a * Math.min(1, nT - k + 1) * Math.pow(1 - k / (TMAX + 2), 1.2 + tm * 1.8) * (1 - 0.45 * tm);
+        const tm = Q.trailMode || 0, z = -Q.trailDir * k * Q.trailDz * (1 - tm), a = L.a * Math.min(1, nT - k + 1) * Math.pow(1 - k / (TN + 2), 1.2 + tm * 1.8) * (1 - 0.45 * tm);
         const sc = 1 + tm * k * (Q.trailExp || 0.05), cx = L.ox || 0, cy = L.oy || 0;
         const m = M4.id(); m[0] = m[5] = m[10] = sc; m[12] = cx * (1 - sc); m[13] = cy * (1 - sc);
         const p = M4.xf(VP, [cx, cy, z]); list.push({ k, z, a, m, depth: p[2] });
@@ -1552,7 +1564,7 @@ const GROUPS = {
   shape: ['kap', 'poly', 'sides', 'polyRot', 'sph', 'sphF', 'sphTurns', 'squash', 'hzOff'],
   coil: ['coilR', 'coilTurns', 'strand', 'radial', 'radSign', 'coilSpd'],
   twist: ['twist', 'twSpd'],
-  trail: ['trail', 'trailDz', 'trailDir', 'layerDepth', 'trailMode', 'trailExp'],
+  trail: ['trail', 'trailDz', 'trailDir', 'layerDepth', 'trailMode', 'trailExp', 'trailN'],
   style: ['count', 'width', 'smooth', 'segA', 'segP', 'segF', 'round', 'tip', 'fill', 'spine', 'bar', 'mirror', 'dual', 'thick', 'beam', 'taper', 'base'],
   color: ['sea'],
   split: ['cpW', 'cpN'],
@@ -1608,13 +1620,15 @@ const P_CONE = PALS.push({ n: 'コーン', c: ['#9a5a24', '#f0c27a'] }) - 1;
 const P_SAIL = PALS.push({ n: 'カジキ', c: ['#1b4aa6', '#a9dcff'] }) - 1, P_OAR = PALS.push({ n: 'リュウグウノツカイ', c: ['#f3f0ec', '#ff2a3a'] }) - 1;
 const P_AURORA = PALS.push({ n: 'オーロラ', c: ['#2bff9a', '#b45cff'] }) - 1, P_AURORA2 = PALS.push({ n: 'オーロラ2', c: ['#3fd0ff', '#ff5cc8'] }) - 1;
 const P_GOLD = PALS.push({ n: '金', c: ['#a8741c', '#ffe08a'] }) - 1, P_JEWEL = PALS.push({ n: '宝石', c: ['#c2103a', '#7fd8ff'] }) - 1;
+const P_BOMB = PALS.push({ n: '爆弾', c: ['#3a4152', '#dfe6f7'] }) - 1, P_BOMB2 = PALS.push({ n: '口金', c: ['#6b5a40', '#e8c77e'] }) - 1,
+  P_STORM = PALS.push({ n: '嵐', c: ['#3e4a5c', '#dfe8f4'] }) - 1, P_BLOOD = PALS.push({ n: '赤い月', c: ['#5a0d0a', '#ff6a3d'] }) - 1, P_MOON = PALS.push({ n: '満月', c: ['#c8b27a', '#fff6d8'] }) - 1;
 const P_HONE = PALS.push({ n: '扇の骨', c: ['#6b3f1d', '#d8a764'] }) - 1;
 const P_SAKURA = PALS.push({ n: '桜', c: ['#ff8fb8', '#fff0f5'] }) - 1, P_SAKURA2 = PALS.push({ n: '八重桜', c: ['#e0457b', '#ffc2d6'] }) - 1, P_SENSU = PALS.push({ n: '扇', c: ['#c4161c', '#ffd36b'] }) - 1;
 const FLAVORS = { vanilla: PALS.push({ n: 'バニラ', c: ['#efdfbd', '#fffaf0'] }) - 1, choco: PALS.push({ n: 'チョコ', c: ['#4a2618', '#a8714f'] }) - 1,
   strawberry: PALS.push({ n: 'いちご', c: ['#ff6f9f', '#ffd3e2'] }) - 1, matcha: PALS.push({ n: '抹茶', c: ['#4f7f2e', '#bfe08e'] }) - 1 };
 const ALLP = PALS.slice(0, 12).map((_, k) => k);
 
-const SEED = +(new URLSearchParams(location.search).get('seed') || 0) || (Math.random() * 2 ** 31) | 0;
+let SEED = +(new URLSearchParams(location.search).get('seed') || 0) || (Math.random() * 2 ** 31) | 0;   // 図鑑から「その場面へ」もどるときは、撮ったときの種に
 // ---------- 雰囲気（パートごと）。ここにあるのは「基本の変化」だけ。特徴的なグラフィックは FEATURES から順番に出る ----------
 const BASIC = { bend: 2, poly: 1.4, flip: 1.1, roll: 1, zoom: 1.4, orbit: 1.2, tilt: 1, spin: 0.8, style: 1.5, count: 0.9, color: 1.1, bg: 0.7, layers: 0.9, fx: 1.1, mirror: 0.5, dual: 0.5 };
 const MOODS = {
@@ -1638,14 +1652,14 @@ const MOODS = {
 function posterV() {
   return {
     kap: 0, poly: 0, sides: 6, polyRot: 0, coilR: 0, coilTurns: 2, strand: 0, radial: 0, radSign: 1, coilSpd: 0, twist: 0, twSpd: 0,
-    trail: 0, trailDz: 0.1, trailDir: 1, layerDepth: 0, trailMode: 0, trailExp: 0.05,
+    trail: 0, trailDz: 0.1, trailDir: 1, layerDepth: 0, trailMode: 0, trailExp: 0.05, trailN: 20,
     count: 100, width: 0.6, smooth: 0, segA: 0, segP: 0.72, segF: 0.7, round: 0, tip: 0, fill: 1, spine: 0, bar: 1, mirror: 0, dual: 0, thick: 0, beam: 0,
     sph: 0, sphF: 0, sphTurns: 10, squash: 1, hzOff: 0, taper: 0, base: 0, sea: 0, cpW: 0, cpN: 1, camLive: 0, fitK: 0, fitW: 1.3, fitH: 0.8, fitCy: 0.25,
     cap: 1, peak: 0, echo: 0, glow: 1, refl: 1, floor: 1, grid: 1, stars: 1, grain: 0, scan: 0, ink: 0, axis: 0,
     zoom: 1, pitch: 0.017, fov: 26, yawK: 0, yawAmp: 0, rollK: 0, yawSpd: 0, rollSpd: 0, tx: 0, ty: 0, tz: 0, fly: 0, flyD: 1, spinK: 0, spinSpd: 0,
   };
 }
-const L0 = { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, k: 0, kw: 0, kp1: 0, kp2: 0, n: 0, rs: 0, rw: 0, tp: 0, bs: 0, cr: 0, wd: 1 };   // cr：回転の中心を形の中心に   // k: レイヤーごとの形（1 傘・2 足・3 輪・4 魚）
+const L0 = { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, k: 0, kw: 0, kp1: 0, kp2: 0, n: 0, rs: 0, rw: 0, tp: 0, bs: 0, cr: 0, wd: 1, yr: 0 };   // yr：90度まわした向き（グリッド）   // cr：回転の中心を形の中心に   // k: レイヤーごとの形（1 傘・2 足・3 輪・4 魚）
 const POSTER_L = () => [{ a: 1, p: 0, h: 1, m: 0, ...L0 }, { a: 0, p: 1, h: 1, m: 2, ...L0 }, { a: 0, p: 3, h: 1, m: 1, ...L0 }];
 const nLayers = W => W.L.filter(L => L.a > 0.5).length;
 function fixPals(W, M) {   // 明るい背景に白・アイス、暗い背景に墨は使わない
@@ -1693,7 +1707,7 @@ const darkBg = r => { const k = W8(r, { night: 1, black: 1, deep: 1, navy: 1, se
 const pals2 = r => shuffle([0, 1, 2, 3, 6, 7], r);
 function clearFeature(W, keep) {   // 特徴的なグラフィックの部分をもどす（基本の形へ）。keep：分裂・背中合わせの並びはそのまま
   if (!keep) W.v.cpW = 0;
-  Object.assign(W.v, { coilR: 0, radial: 0, coilSpd: 0, twist: 0, twSpd: 0, trail: 0, trailMode: 0, trailDir: 1, fly: 0, sph: 0, squash: 1, layerDepth: 0, hzOff: 0, fitK: 0, thick: Math.min(W.v.thick, 1), taper: 0, base: 0 });
+  Object.assign(W.v, { coilR: 0, radial: 0, coilSpd: 0, twist: 0, twSpd: 0, trail: 0, trailMode: 0, trailDir: 1, trailN: 20, fly: 0, sph: 0, squash: 1, layerDepth: 0, hzOff: 0, fitK: 0, thick: Math.min(W.v.thick, 1), taper: 0, base: 0 });
   if (W.v.fov > 42) W.v.fov = 30 + W.r() * 10;
   W.v.tx = W.v.ty = W.v.tz = 0;
   W.L.forEach(l => Object.assign(l, L0, keep ? { ox: l.ox, oy: l.oy, sc: l.sc, rot: l.rot, us: l.us } : {}));
@@ -1750,8 +1764,13 @@ const FEATURES = {
   cylinder: [CYL = (W, r) => { Object.assign(W.v, { sph: 1, sphF: 1, squash: 1, sphTurns: 8 + r() * 5, bar: 0.5 + r() * 0.2, count: 110 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0,
     spinSpd: sgn(r) * (0.35 + r() * 0.3), pitch: 0.2 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5); }],
   tornado: [(W, r) => { Object.assign(W.v, { sph: 1, sphF: 2, squash: 1, sphTurns: 5 + r() * 3, bar: 0.5 + r() * 0.2, count: 110 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0,
-    spinSpd: sgn(r) * (0.5 + r() * 0.4), pitch: 0.25 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5); },
-  (W, r) => {   // 竜巻が、ソフトクリームに：格子もようのコーン＋上にいくほど細いらせんのクリーム（フレーバーごとに色）
+    spinSpd: sgn(r) * (0.5 + r() * 0.4), pitch: 0.25 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5);
+    W.v.tplain = FORCE_TPLAIN || r() < 0.5 ? 1 : 0; },   // 半分は、ソフトクリームにならない「ふつうの竜巻」
+  (W, r) => {   // 竜巻が、ソフトクリームに：
+    if (W.v.tplain) {   // ふつうの竜巻：嵐の色で、もっと高く、速く回る
+      Object.assign(W.v, { spinSpd: sgn(r) * (1.1 + r() * 0.4), sphTurns: W.v.sphTurns + 2, bar: 0.68, pitch: 0.12 + r() * 0.1, zoom: 0.98, yawAmp: 0.4 });
+      W.L.forEach(L => { if (L.a > 0.3) L.p = P_STORM; }); return;
+    }   // ここからソフトクリーム：格子もようのコーン＋上にいくほど細いらせんのクリーム（フレーバーごとに色）
     const fl = W8(r, { vanilla: 1, choco: 1, strawberry: 1, matcha: 1, mix: 1 }), mix = fl === 'mix'; W.flavor = fl; const rs = sgn(r) * (0.35 + r() * 0.25);
     Object.assign(W.v, { bar: 0.4, count: 120, ...STYLES[pick(r, ['round', 'dot', 'round'])], width: 0.8, base: 0.7, spine: 1, mirror: 0, dual: 0.6, peak: 0, cap: 0, echo: 0,
       spinSpd: 0, pitch: 0.16 + r() * 0.1, zoom: 1.02, yawAmp: 0.3, yawSpd: 0.25, hzOff: 1, camLive: 0.5 });
@@ -1798,12 +1817,28 @@ const FEATURES = {
     v.flyD = TMAX * v.trailDz * (0.35 + r() * 0.3); v.width = Math.min(v.width, 0.45); v.bar = Math.min(v.bar, 0.75);
     W.lock = { yaw: 0 }; W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; });
   }],
-  terrain: [(W, r) => {   // 時間が奥へ流れる山脈（稜線）
-    const v = W.v; Object.assign(v, { kap: 0, poly: 0, trail: 0.6 + r() * 0.4, trailDir: 1, trailDz: 0.1 + r() * 0.06, pitch: 0.5 + r() * 0.4, zoom: 0.85 + r() * 0.3, bar: 0.4 + r() * 0.25,
+  terrain: [(W, r) => {   // 時間が奥へ流れる山脈（稜線）。奥行きを深く（44列）。半分の回は、カメラが奥まで駆け抜ける
+    const v = W.v; Object.assign(v, { kap: 0, poly: 0, trail: 1, trailN: 44, trailDir: 1, trailDz: 0.11 + r() * 0.05, pitch: 0.5 + r() * 0.4, zoom: 0.85 + r() * 0.3, bar: 0.4 + r() * 0.25,
       fov: 34 + r() * 8, mirror: 0, dual: 0, echo: 0, yawAmp: 0.25, yawSpd: 0.25, rollSpd: 0, spinSpd: 0, camLive: 0.5 });
     if (r() < 0.6) Object.assign(v, STYLES.line); else Object.assign(v, STYLES[pick(r, ['thin', 'dot', 'bar'])]);
     W.lock = { roll: 0, yaw: 0, spin: 0 }; W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; });
+    if (FORCE_RUN || r() < 0.5) { W.run = true; W.runD = 0.82 * 44 * v.trailDz; Object.assign(v, { pitch: 0.1 + r() * 0.08, zoom: 1.5, fov: 50, yawAmp: 0.05, yawSpd: 0, camLive: 0.25 }); }   // 低く構えて、奥へ
   }],
+  grid: [(W, r) => {   // グリッド：山脈を90度まわして、もう1つの山脈と重ねた正方形
+    const v = W.v, N = 30, p = pick(r, [0, 1, 4, 5, 6, 8]);
+    Object.assign(v, { kap: 0, poly: 0, trail: 1, trailN: N, trailDir: 1, trailDz: 2 / N, trailMode: 0, pitch: 0.7 + r() * 0.25, zoom: 0.95, bar: 0.3, fov: 34, mirror: 0, dual: 0, echo: 0,
+      tz: -1.03, yawK: sgn(r) * (0.6 + r() * 0.3), yawAmp: 0.15, yawSpd: 0.12 * sgn(r), rollSpd: 0, spinSpd: 0, camLive: 0.4, hzOff: 1, refl: 0, floor: 0, grid: 0, ...STYLES[pick(r, ['line', 'line', 'thin'])] });
+    W.lock = { roll: 0, spin: 0 };
+    W.L = [{ a: 1, p, h: 1, m: 0, ...L0 }, { a: 1, p, h: 1, m: 0, ...L0, yr: 1 }, { ...W.L[2], a: 0, ...L0 }];
+    [W.bgKind, W.bg] = darkBg(r);
+  }, (W, r) => { W.v.pitch = 0.32 + r() * 0.15; W.v.yawK += 0.7 * sgn(r); W.v.zoom = 1.2; }],
+  bomb: [(W, r) => {   // 爆弾：まるい玉（短い棒の球）と口金、口金から火花。キャプチャーすると爆発する
+    const v = W.v; Object.assign(v, { kap: PI, poly: 0, sph: 1, sphF: 0, squash: 1, sphTurns: 14, coilR: 0, radial: 0, trail: 0, fly: 0, mirror: 0, dual: 0, echo: 0, bar: 0.14, count: 180, ...STYLES.round, width: 0.9,
+      cap: 0, peak: 0, spine: 1, pitch: 0.12, fov: 30, zoom: 0.82, tx: 0, ty: 0.1, tz: 0, yawK: 0, rollK: 0, yawAmp: 0.15, yawSpd: 0.1, rollSpd: 0, spinSpd: 0.18, camLive: 0.4, hzOff: 1, refl: 0, floor: 0, grid: 0, glow: 1 });
+    W.lock = { roll: 0 };
+    W.L = [{ a: 1, p: P_BOMB, h: 1, m: 0, ...L0 }, { a: 1, p: P_BOMB2, h: 0.6, m: 0, ...L0, sc: 0.2, oy: 0.6 }, { ...W.L[2], a: 0, ...L0 }];
+    [W.bgKind, W.bg] = darkBg(r);
+  }, (W, r) => { W.v.zoom = 0.95; W.v.yawAmp = 0.08; }],   // 2小節目：少し寄って、火花が強くなる
   torus: [(W, r) => {   // 輪のまわりを巻く螺旋
     const v = W.v; Object.assign(v, { kap: PI, poly: 0, coilR: 0.12 + r() * 0.06, coilTurns: 5 + Math.floor(r() * 5), radial: 1, radSign: sgn(r), coilSpd: sgn(r) * (0.4 + r() * 0.4), strand: PI,
       bar: 0.45 + r() * 0.15, count: 50 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0, echo: 0, pitch: 0.4 + r() * 0.4, zoom: 1, yawAmp: 0.6, yawSpd: 0.3, camLive: 0.8 });
@@ -1894,7 +1929,8 @@ FEATURES.sailfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 1; }, (W, 
 FEATURES.oarfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 2; }, (W, r) => { FEATURES.fish[1](W, r); W.L[0].kp1 = 1; W.L[0].p = P_OAR; W.L[0].h = 1.15; W.L[0].bs = 0.3; W.v.yawAmp = 0.2; }];   // とさかは音が小さくても長く
 // 合体：分裂した並びのまま、つぎの形になる（ソフトクリームは1つずつフレーバーがちがう）
 const FORCE_JACK = new URLSearchParams(location.search).get('jack') || '';   // 確認用
-const FORCE_MARK = new URLSearchParams(location.search).get('mark') || '';   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
+const FORCE_MARK = new URLSearchParams(location.search).get('mark') || '';
+const FORCE_RUN = !!new URLSearchParams(location.search).get('run'), FORCE_TPLAIN = !!new URLSearchParams(location.search).get('tplain'), FORCE_ECL = !!new URLSearchParams(location.search).get('ecl');   // 確認用   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
 const JACK = {
   cream: Object.assign((W, r) => { FEATURES.tornado[0](W, r); FEATURES.tornado[1](W, r);
     const rs = W.L[0].rs; W.L[1] = { ...W.L[2], kp1: PI, p: FLAVORS.choco }; W.L[2].p = FLAVORS.vanilla; W.L[0].rs = rs; W.flavor = 'all'; }, { feature: 'tornado', step: 1 }),
@@ -1907,9 +1943,10 @@ const FLAVOR_KEYS = ['vanilla', 'choco', 'strawberry', 'matcha', 'mix'];
 const RARE = ['telescope', 'sailfish', 'oarfish'];   // 別のグラフィックの中で、ときどき出る
 const FEATURE_KEYS = Object.keys(FEATURES).filter(k => !RARE.includes(k));
 // 出る順番：全部を1回ずつシャッフルした並びをつなげる（同じものが続かないように）
-const FEATURE_SEQ = (() => { const r = mulberry(SEED * 13 + 5), seq = [];
+const makeFeatureSeq = () => { const r = mulberry(SEED * 13 + 5), seq = [];
   for (let k = 0; k < 60; k++) { const p = shuffle(FEATURE_KEYS.filter(n => n !== 'baran' || k % 2 === 0), r); if (seq.length && p[0] === seq[seq.length - 1]) p.push(p.shift()); seq.push(...p); }   // バランは半分の回数
-  return seq; })();
+  return seq; };
+let FEATURE_SEQ = makeFeatureSeq();
 function featurePlan(loop) {   // その周の特徴的なグラフィック：曲ごとに決まった場所に1つずつ（富士山・星座は別の枠）
   const force = new URLSearchParams(location.search).get('feature');
   const r = mulberry(SEED * 31 + loop * 101 + 7), m = {}, n = SG.slots.length;
@@ -1978,7 +2015,7 @@ function spanOf(i) {
   if (mood === 'poster' || mood === 'cons') e = motifAbs(i) + 0.05;          // カメラは、形の音と同時に正面へ
   return [s, e];
 }
-const LKEYS = ['a', 'h', 'm', 'ox', 'oy', 'sc', 'rot', 'us', 'k', 'kw', 'kp1', 'kp2', 'n', 'rs', 'rw', 'tp', 'bs', 'cr'];
+const LKEYS = ['a', 'h', 'm', 'ox', 'oy', 'sc', 'rot', 'us', 'k', 'kw', 'kp1', 'kp2', 'n', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr'];
 function copyWP(P) { return { v: { ...P.v }, L: P.L.map(L => ({ ...L0, ...L })), bg: { ...P.bg, sky: P.bg.sky.slice(), gnd: P.bg.gnd.slice() }, bgKind: P.bgKind, lock: {}, win: {}, lockTall: null }; }
 function wp(i) {
   if (i < 0) i = 0;
@@ -2018,7 +2055,7 @@ function wp(i) {
     } else if (mood === 'dropCam') {   // サビの間の小節：カメラだけ動く（特徴的なグラフィックの間はそのまま）
       W.feature = P.feature; W.fstep = P.fstep; W.flavor = P.flavor; W.lockTall = P.lockTall; W.tallSwap = P.tallSwap; W.carryOut = P.carryOut; W.carried = P.carried;
       W.baran = P.baran;
-      if (P.mark) { W.mark = P.mark; W.markL1 = P.markL1; W.lock = { spin: 0, roll: 0, yaw: 0 }; }   // マークは向きを変えない
+      if (P.mark || P.eclipse) { W.mark = P.mark; W.markL1 = P.markL1; W.eclipse = P.eclipse; W.eclL1 = P.eclL1; W.lock = { spin: 0, roll: 0, yaw: 0 }; }   // マーク・月蝕は向きを変えない
       else if (!P.feature || ['dna', 'uni', 'cylinder', 'torus', 'baran', 'kurage', 'gear', 'saturn', 'infinity', 'aurora', 'crown', 'sakura'].includes(P.feature)) {
         const ms = ['orbit', 'roll', 'zoom', 'tilt', 'flip', 'roll'], n = 1 + (r() < 0.5 ? 1 : 0);
         shuffle(ms, r).slice(0, n).forEach(m => MOVES[m](W, r, moodOf('drop')));
@@ -2054,9 +2091,18 @@ function wp(i) {
       // 早回し・遅回し：ときどき（基本の変化の6%）、どこでも。2つの三角形が右向き（早回し）か左向き（遅回し）に並ぶマーク
       const basicP = !P.feature && !P.scene && !P.carried && !P.mark && (P.v.cpW || 0) < 0.5;
       const mark = jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && r() < 0.06 ? (r() < 0.5 ? 'ff' : 'rew') : null;
+      const circP = basicP && Math.abs(P.v.kap) >= 0.95 * PI && P.v.poly < 0.4 && (P.v.sph || 0) < 0.3 && (P.v.coilR || 0) < 0.15 && (P.v.radial || 0) < 0.2;
+      const ecl = !mark && !jack && !carry && (FORCE_ECL ? basicP && i > 1 : circP && r() < 0.12);   // 円の派生：12%で月蝕
       if (jack) {
         JACK[jack](W, r); W.feature = JACK[jack].feature; W.fstep = JACK[jack].step; W.jack = jack;
         stagger(W, P, ['color', 'shape', 'layers', 'style', 'fx', 'cam'], r, 0.5);
+      } else if (ecl) {   // 月蝕：赤い月に、満月が横から来て重なる
+        W.eclipse = true; W.eclL1 = { ...P.L[1] };
+        Object.assign(W.v, { kap: -2 * PI, poly: 0, spinSpd: 0.04, twist: 0, twSpd: 0, trail: 0, fly: 0, mirror: 0, echo: 0, layerDepth: 0, dual: 0, coilR: 0, radial: 0, sph: 0, bar: 0.62, count: 170,
+          ...STYLES.thin, pitch: 0.04, fov: 28, zoom: 1.08, tx: 0, ty: 0, tz: 0, yawK: 0, rollK: 0, yawAmp: 0.03, camLive: 0.3 });
+        W.L = [{ ...L0, a: 1, p: P_BLOOD, h: 1, m: 0 }, { ...L0, a: 1, p: P_MOON, h: 0.92, m: 0, ox: 0.1, oy: 0.035 }, { ...W.L[2], a: 0 }];
+        W.lock = { spin: 0, roll: 0, yaw: 0 }; W.bgKind = 'night'; W.bg = BGK.night(r);
+        stagger(W, P, ['color', 'shape', 'layers', 'cam'], r, 0.4);
       } else if (mark) {
         const d = 0.118, L = { ...W.L[0], a: 1, rot: 0, us: 0, sc: 1, cr: 1, oy: 0 };
         W.mark = mark; W.markL1 = { ...P.L[1] };
@@ -2071,6 +2117,7 @@ function wp(i) {
       else if (P.mark) {   // マークのあとは、1つの三角形にもどる
         W.L = [{ ...W.L[0], ox: 0, cr: 0 }, { ...P.markL1 }, W.L[2]]; order.push('layers');
       }
+      else if (P.eclipse) { W.L = [W.L[0], { ...P.eclL1 }, W.L[2]]; order.push('layers'); }   // 月蝕のあと
       else if (P.carried) {   // その次の変化で、ゆっくり1つにまとまる
         W.v.cpW = 0; W.L.forEach(l => Object.assign(l, { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, cr: 0 })); order.push('split', 'layers');
         if (P.baran) { Object.assign(W.v, { taper: 0, base: 0, layerDepth: 0 }); MOVES.color(W, r, M); W.L[1].a = 0; W.L[2].a = 0; W.touched.add('color'); order.push('style', 'color'); }   // バランから、ふつうの形へ
@@ -2128,8 +2175,8 @@ function blend(F, B, c) {   // F（始まりの状態）から B（目標点）�
   v.cpN = T.v.cpW > 0 ? T.v.cpN : F.v.cpN ?? 1;   // 分裂の数は混ぜない
   const xc = ex('color'), xL = ex('layers');
   const bg = { sky: [0, 1, 2].map(k => mixC3(F.bg.sky[k], T.bg.sky[k], xc)), gnd: [0, 1].map(k => mixC3(F.bg.gnd[k], T.bg.gnd[k], xc)), ink: mixC3(F.bg.ink, T.bg.ink, xc), cap: mixC3(F.bg.cap, T.bg.cap, xc) };
-  const L = T.L.map((Lb, j) => { const La = F.L[j], o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
-    for (const k of ['a', 'h', 'ox', 'oy', 'sc', 'rot', 'us', 'rs', 'rw', 'tp', 'bs', 'cr']) o[k] = lerp(La[k] ?? 0, Lb[k] ?? 0, xL);
+  const L = T.L.map((Lb, j) => { const La = T.eclipse && j === 1 && (F.L[j].a ?? 0) < 0.5 ? { ...F.L[j], ...Lb, ox: 1.6, oy: 0.12 } : F.L[j], o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
+    for (const k of ['a', 'h', 'ox', 'oy', 'sc', 'rot', 'us', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr']) o[k] = lerp(La[k] ?? 0, Lb[k] ?? 0, xL);
     // レイヤーごとの形：ちがう形どうしは、いったん基本の形をとおってから
     const ka = La.kw > 0 ? La.k || 0 : 0, kb = Lb.kw > 0 ? Lb.k || 0 : 0, wa = ka ? La.kw : 0, wb = kb ? Lb.kw : 0;
     if (ka && kb && ka !== kb) { const h = xL < 0.5; o.k = h ? ka : kb; o.kw = h ? wa * (1 - 2 * xL) : wb * (2 * xL - 1); o.kp1 = h ? La.kp1 : Lb.kp1; o.kp2 = h ? La.kp2 : Lb.kp2; }
@@ -2169,7 +2216,20 @@ function evalQ(c, dt, live) {
     if (l.rw <= 1e-4 && Math.abs(l.rs || 0) < 1e-4) layerAng[j] = 0;
     l.rot = (l.rot || 0) + layerAng[j] * (l.rw || 0);
   });
-  Q.trailRows = []; for (let k = 1; k <= TMAX; k++) Q.trailRows[k] = rowAt(c - k * TRAIL_DT);
+  Q.trailRows = []; for (let k = 1, kn = Math.min(TMAX2, Math.ceil(Q.trailN || TMAX)); k <= kn; k++) Q.trailRows[k] = rowAt(c - k * TRAIL_DT);
+  // 山脈を駆け抜ける：その2小節のあいだ、カメラが奥へ進む（次の形になると、すっと手前へもどる）
+  { const RW = B.run ? B : null, PR = !RW && tc > 0 && wp(tc - 1).run ? wp(tc - 1) : null;
+    if (RW || PR) { const W0 = RW || PR, N = wp((RW ? tc : tc - 1) + 1), p = clamp((c - W0.tBar) / Math.max(0.5, N.s - W0.tBar)), fade = PR ? smooth01(N.s, N.s + 0.45 * (N.e - N.s), c) : 0;
+      Q.tz = (Q.tz || 0) - W0.runD * (p * p * (3 - 2 * p)) * (1 - fade); } }
+  // ふつうの竜巻を撮ったあと：次の形のまわりを、カメラが高速で3周する（注目したまま）
+  if (live && orbit.arm && !B.scene && B.feature !== 'tornado' && c >= B.s) { orbit.arm = false; orbit.i = tc; }
+  if (orbit.i !== null) { if (tc === orbit.i) { const N = wp(tc + 1), p = clamp((c - B.s) / Math.max(0.5, N.s - B.s)); Q.yaw += orbit.dir * TAU * 3 * (p * p * (3 - 2 * p)); Q.pitch += 0.18 * Math.sin(PI * p); } else if (tc > orbit.i) orbit.i = null; }
+  // 爆弾の爆発：玉はすぐ消え、次の形はあとからふわっと出る。画面がゆれる
+  if (blast && blast.at === null) { blast.at = c; boom(); }   // 撮影（画像づくり）が終わった最初のコマから爆発する
+  if (blast) { const d = c - blast.at;
+    if (tc === blast.i) { const k = smooth01(0, 0.08, d); Q.L.forEach(l => { l.a *= 1 - k; }); }
+    else if (tc > blast.i) { const k = smooth01(B.s, B.s + 0.6 * (B.e - B.s), c); Q.L.forEach(l => { l.a *= k; }); if (k >= 1 && d > 2) blast = null; }
+    if (blast && d >= 0) { const sh = Math.exp(-d / 0.35); Q.yaw += 0.05 * sh * Math.sin(d * 71); Q.pitch += 0.035 * sh * Math.sin(d * 53 + 1); Q.zoom *= 1 + 0.1 * Math.exp(-d / 0.18); } }
   const G = B.cpGrow ? B : tc > 0 && wp(tc - 1).cpGrow && B.carried ? wp(tc - 1) : null;
   if (G) {   // うにの分裂：1.75拍ごとに倍々（次の形へ変わり始めるまでに増えきる）
     const st = Math.round(Math.log2(Q.cpN || 2)), el = c - G.s - 0.25 * BEAT, k = clamp(Math.floor(el / (1.75 * BEAT)) + 1, 1, st);
@@ -2201,6 +2261,7 @@ function evalQ(c, dt, live) {
   lastS = S;
   { const pp = ph + (bt % 2) * BEAT; Q.pulse = live ? Math.exp(-pp / 0.34) * (1 - Math.exp(-pp / 0.05)) : 0; }   // クラゲの拍動（2拍ごと）
   if (live) { const F2 = burstsAt(c); Q.bursts = F2.bursts; for (const b of F2.bursts) Q.flash = Math.max(Q.flash, 0.04 * Math.max(0, 1 - b.age / 0.15)); }
+  if (live) bombBursts(c, B, Q);
   return Q;
 }
 // ---------- 花火：拍ごとに咲いて、音に合わせて動きながら、落ちて消える。玉は立体 ----------
@@ -2210,6 +2271,40 @@ function featureW(t, name) {   // その時刻に、その特徴的なグラフ�
   const B = wp(i), A = i > 0 ? wp(i - 1) : B, w = B.win.layers, span = Math.max(1e-3, B.e - B.s);
   let x = 1; if (w && A !== B) { const s = B.s + w[0] * span, e = B.s + w[1] * span; x = ease((t - s) / Math.max(1e-3, e - s)); }
   return (A.feature === name ? 1 - x : 0) + (B.feature === name ? x : 0);
+}
+// 爆弾：口金の火花と、撮ったときの爆発（玉と同じ円を大きく広げた輪が、何重にも）
+const orbit = { arm: false, i: null, dir: 1 };
+let blast = null;
+function bombCenter(Q) { const l = Q.L[0]; return [l.ox || 0, l.oy || 0]; }   // 球の中心
+function bombBursts(c, B, Q) {
+  const FIRE = [['#ff4a12', '#ffe27a'], ['#ff7a1a', '#fff3c0'], ['#d81e05', '#ffb347']];
+  if (B.feature === 'bomb' && !(blast && blast.i === tc)) {   // 火花：口金のまわりで、ぱちぱち
+    const l1 = Q.L[1], fx = (l1.ox || 0), fy = (l1.oy || 0) + 0.13 * (l1.sc || 0.2) / 0.2, hot = B.fstep === 1 ? 1.5 : 1;
+    for (let q = 0; q < 3; q++) { const r = mulberry(Math.floor(c * 24) * 31 + q * 7 + 3), s = (0.025 + r() * 0.035) * hot;
+      Q.bursts.push({ x: fx + (r() - 0.5) * 0.04, y: fy + (r() - 0.3) * 0.04, z: 0.05, s, a: 0.9, age: 0.1, row: 0, c0: rgb('#ffb347'), c1: rgb('#fffbe0'), seg: 0, n: 40, w: 0.25, len: 1.6 }); }
+  }
+  if (!blast) return;
+  const d = c - blast.at; if (d < 0 || d > 2.2) return;
+  const [bx, by] = blast.cen;
+  [[0, 1.1], [0.06, 0.75], [0.14, 1.35], [0.24, 0.55], [0.34, 1.25]].forEach(([lag, smax], q) => {
+    const age = d - lag; if (age < 0) return;
+    const s = 0.25 + smax * (1 - Math.exp(-age / 0.3)), a = Math.exp(-age / (0.38 + q * 0.04)), hot = Math.max(0, 1 - age / 0.35), pal = FIRE[q % FIRE.length];
+    Q.bursts.push({ x: bx, y: by, z: 0.02 * q, s, a, age, row: 0, c0: mixC3(rgb(pal[0]), [1, 1, 1], hot * 0.6), c1: mixC3(rgb(pal[1]), [1, 1, 1], hot * 0.8), seg: q % 2, n: 120, w: 0.2, len: 1.1 - q * 0.1 });
+  });
+  Q.flash = Math.max(Q.flash || 0, 0.6 * Math.exp(-d / 0.1));
+}
+let boomNoise = null;
+function boom() {   // 爆発の音：低いドンと、ざーっというノイズ（スペクトラムにも出る）
+  try {
+    const t = actx.currentTime + 0.01, sr = actx.sampleRate;
+    if (!boomNoise) { boomNoise = actx.createBuffer(1, sr * 2, sr); const d = boomNoise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const n = actx.createBufferSource(); n.buffer = boomNoise; const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(6000, t); f.frequency.exponentialRampToValueAtTime(300, t + 1.4);
+    const g = actx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.55, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+    n.connect(f).connect(g).connect(analyser); n.start(t); n.stop(t + 1.7);
+    const o = actx.createOscillator(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.5);
+    const og = actx.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.linearRampToValueAtTime(0.8, t + 0.008); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    o.connect(og).connect(analyser); o.start(t); o.stop(t + 1);
+  } catch (e) {}
 }
 function burstsAt(c) {
   const bursts = [], LIFE = 2.6, wide = curAspect === 'wide';
@@ -2296,6 +2391,37 @@ function shiftKey(d) {
   for (const n of motifNodes) if (n._key && n._at >= at - 0.01) { try { n.stop(); } catch (e) {} motifDone.delete(n._key); }   // 形の音は、新しい速さで予約しなおす
   return d;
 }
+// ---------- その場面へもどる：キャプチャーのときに「設計図」を保存し、図鑑からメインの画面をその場面へ ----------
+// 設計図：小節の頭ごとの状態（目標点の番号・角度・速さ）と、そのまわりの目標点。ビジュアルはこれと曲の音から毎回つくるので、同じ場面がもう一度流れる
+const SNAPS = [];
+function sceneTick(c) {
+  const b = Math.floor(c / BAR); if (SNAPS.length && SNAPS[SNAPS.length - 1].bar === b) return;
+  SNAPS.push({ bar: b, clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, lay: layerAng.slice() }); if (SNAPS.length > 6) SNAPS.shift();
+}
+const bpJSON = o => JSON.parse(JSON.stringify(o, (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : v instanceof Set ? [...v] : v));
+function blueprint(c, now) {
+  const st = now ? null : [...SNAPS].reverse().find(q => q.clock <= c - BAR * 0.75 && q.song === SG.key && q.seed === SEED && q.semis === semis);   // 1小節ほど前から
+  const base = st || { clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, lay: layerAng.slice() };
+  const wps = []; for (let i = Math.max(0, base.tc - 1); i <= tc + 2; i++) wps.push([i, wp(i)]);
+  try { return bpJSON({ v: 1, ...base, wps }); } catch (e) { return null; }
+}
+let backBP = null;
+async function gotoScene(bp, back) {
+  if (!bp || !E || !bp.wps) return;
+  if (!songBufs[bp.song]) { try { await loadSong(bp.song); } catch (e) { toast('曲を読み込めませんでした'); return; } }
+  backBP = back ? null : blueprint(clockNow(), true);   // いまの場面を覚えておく
+  if (playing) stopAudio();
+  orbit.arm = false; orbit.i = null; blast = null;
+  if (bp.seed !== SEED) { SEED = bp.seed; FEATURE_SEQ = makeFeatureSeq(); for (const k in MOTIF_SEQ) delete MOTIF_SEQ[k]; }
+  setSongVars(bp.song); document.body.dataset.song = bp.song;
+  WPS.clear(); for (const [i, W] of bp.wps) WPS.set(i, W);
+  tc = bp.tc; clockBase = bp.clock; semis = bp.semis; rate = Math.pow(2, semis / 12); pendingRate = null;
+  Object.assign(angFree, bp.ang); (bp.lay || []).forEach((v, j) => { layerAng[j] = v; });
+  motifDone.clear(); SNAPS.length = 0; buildProg();
+  play();
+  document.body.classList.toggle('canBack', !!backBP);
+  toast(back ? 'もとの場面にもどりました' : '撮った場面にもどりました');
+}
 // はじめるとき：曲を決めて、最初から
 function useSong(key) {
   if (playing) stopAudio();
@@ -2343,7 +2469,7 @@ function frame(now) {
   let Q;
   if (playing) {
     const c = clockNow();
-    switchTick(c); updateCurves(dt, c); motifTick(); Q = evalQ(c, dt, true); progFrame(c);
+    switchTick(c); updateCurves(dt, c); motifTick(); Q = evalQ(c, dt, true); progFrame(c); sceneTick(c);
   } else { idleCurves(t, dt); Q = evalQ(0, 0, false); Q.time = t; Q.L.forEach(L => { L.ra = L.rb = 0; L.rm = 0; }); }
   sizeCanvas();
   engRender(E, Q, cv.width, cv.height, null);
@@ -2384,14 +2510,14 @@ $('resumeBtn').addEventListener('click', () => { if (viewAspect() !== curAspect)
 // ---------- 図鑑：レアリティごとの欄（暗くて名前だけ）→ キャプチャーすると画像で埋まる ----------
 const FEAT_NAMES = [['dna', 'DNA'], ['hanabi', '花火'], ['kami', '噛み合わせ'], ['uni', 'うに'], ['cylinder', '円柱のらせん'], ['tornado', '竜巻'], ['tunnel', 'トンネル'], ['terrain', '山脈'],
   ['torus', '輪の螺旋'], ['baran', 'バラン'], ['kurage', 'クラゲ'], ['fish', '魚'], ['gear', '歯車'], ['saturn', '土星'], ['infinity', '∞（無限）'], ['aurora', 'オーロラ'],
-  ['crown', '王冠'], ['sensu', '扇'], ['sakura', '桜']];
+  ['crown', '王冠'], ['sensu', '扇'], ['sakura', '桜'], ['grid', 'グリッド'], ['bomb', '爆弾']];
 const ZK_GROUPS = [
   { n: '★ 基本の形', items: [['b:hz', '地平線'], ['b:arc', '弧'], ['b:circle', '円'], ['b:incircle', '内向きの円'], ['b:tri', '三角形'], ['b:sq', '四角形'], ['b:penta', '五角形'], ['b:hexa', '六角形'], ['b:octa', '八角形']] },
   { n: '★★ 特徴的なグラフィック', items: [['fuji', '富士山'], ...FEAT_NAMES] },
   { n: '★★★ レア', items: [['ff', '早回し'], ['rew', '遅回し'], ['uni_split', 'うにの分裂'], ['sailfish', 'バショウカジキ'], ['oarfish', 'リュウグウノツカイ'],
     ...FLAVOR_KEYS.map(f => ['cream_' + f, `ソフトクリーム（${{ vanilla: 'バニラ', choco: 'チョコ', strawberry: 'いちご', matcha: '抹茶', mix: 'ミックス' }[f]}）`]),
     ...Object.values(MOTIFS).map(M => [M.zk, M.n])] },
-  { n: '★★★★ 激レア', items: [['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
+  { n: '★★★★ 激レア', items: [['eclipse', '月蝕'], ['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
 ];
 const ZK_NAME = Object.fromEntries(ZK_GROUPS.flatMap(g => g.items.map(([id, n]) => [id, n])));
 const ZK_TOTAL = Object.keys(ZK_NAME).length, OTHER_MAX = 12;
@@ -2416,11 +2542,12 @@ function subjectsAt(c, Q) {
   if (Q.motif) { const { id, d } = Q.motif; if (id === 'fuji') { if (d >= -0.02 && d < 0.45 && fujiLike(Q)) add('fuji_hidden'); } else if (d >= -0.02 && d < 1.0) add(MOTIFS[id].zk); }
   const B = wp(tc), A = tc > 0 ? wp(tc - 1) : null, x = clamp((c - B.s) / Math.max(1e-3, B.e - B.s)), W = x >= 0.5 || !A ? B : A;
   if (W.scene === 'fuji' && (W !== B || x > 0.6)) add('fuji');
-  if (W.mark && (W !== B || x > 0.6)) { add(W.mark); return [...out]; }   // 早回し・巻き戻しのマーク
+  if (W.mark && (W !== B || x > 0.6)) { add(W.mark); return [...out]; }   // 早回し・遅回しのマーク
+  if (W.eclipse && (W !== B || x > 0.6)) { add('eclipse'); return [...out]; }   // 月蝕
   const f = W.feature, cpOn = (Q.cpW || 0) > 0.5 && (Q.cpPh ?? 1) > 0.5;
   if (f) {
     if (W.jack) { if (W.jack === 'cream') { for (let k = 0; k < Math.min(5, Q.cpN || 1); k++) add('cream_' + FLAVOR_KEYS[k]); } else add(f); }   // 合体：写っているものの欄が一度に埋まる
-    else if (f === 'tornado' && W.fstep === 1) add('cream_' + W.flavor);
+    else if (f === 'tornado' && W.fstep === 1 && W.flavor) add('cream_' + W.flavor);
     else if (f === 'telescope') add(W.fstep === 1 ? 'telescope' : 'cylinder');
     else if (f === 'sailfish' || f === 'oarfish') add(W.fstep === 1 ? f : 'fish');
     else if (f === 'uni') { add('uni'); if (cpOn) add(Q.cpN >= 16 ? 'uni16' : 'uni_split'); }
@@ -2444,7 +2571,11 @@ async function capture() {
   const Q = lastQ, aspect = curAspect, A = ASPECTS[aspect], sids = subjectsAt(clockNow(), Q);
   const to = sids.map(id => (TRIGGERS[SG.key] || {})[id]).find(Boolean);
   if (to) switchTo(to);   // きっかけの形：次の小節の頭で、べつの曲へ（撮る処理より先に予約）
-  const mk = sids.includes('ff') ? 1 : sids.includes('rew') ? -1 : 0, shifted = mk ? shiftKey(mk) : 0;   // 早回し・巻き戻し
+  const mk = sids.includes('ff') ? 1 : sids.includes('rew') ? -1 : 0, shifted = mk ? shiftKey(mk) : 0;   // 早回し・遅回し
+  { const TW = wp(tc), cNow = clockNow();
+    if (sids.includes('bomb') && TW.feature === 'bomb' && !blast) { blast = { at: null, i: tc, cen: bombCenter(Q) }; }   // 爆弾：その場で爆発
+    if (sids.includes('tornado') && TW.feature === 'tornado' && TW.v.tplain) { orbit.arm = true; orbit.i = null; orbit.dir = Math.random() < 0.5 ? -1 : 1; } }   // ふつうの竜巻：次の形のまわりを高速で
+  const bp = blueprint(clockNow());   // その場面の設計図（図鑑から、もどれるように）
   $('frame').classList.remove('shutter'); void $('frame').offsetWidth; $('frame').classList.add('shutter');
   try {
     let c = null;
@@ -2455,7 +2586,7 @@ async function capture() {
     const [full, thumb] = await Promise.all([toBlob(c, 'image/jpeg', 0.92), toBlob(tc2, 'image/jpeg', 0.84)]);
     const ids = sids.length ? sids : ['other:' + Date.now()], fresh = ids.filter(id => ZK_NAME[id] && !ZK.has(id)), at = Date.now();
     for (const id of ids) {
-      const rec = { id, full, thumb, aspect, ink: toHex(Q.bgc.ink.map(v => v * 255)), at, song: SG.key, seen: false };
+      const rec = { id, full, thumb, aspect, ink: toHex(Q.bgc.ink.map(v => v * 255)), at, song: SG.key, seen: false, bp };
       const old = ZK.get(id); if (old && urlOf.has(old.thumb)) { URL.revokeObjectURL(urlOf.get(old.thumb)); urlOf.delete(old.thumb); }
       ZK.set(id, rec); await tx('readwrite', st => st.put(rec));
     }
@@ -2523,11 +2654,14 @@ async function openShot(id) {
   if (!rec.seen) { rec.seen = true; tx('readwrite', st => st.put(rec)); zkCount(); }
   if (fullURL) URL.revokeObjectURL(fullURL); fullURL = URL.createObjectURL(rec.full);
   $('zdImg').src = fullURL; $('zdName').textContent = ZK_NAME[id] || 'その他';
-  $('zdDate').textContent = new Date(rec.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + (rec.song === 'hoshi' ? '・星座の曲' : '・富士山の曲');
+  $('zdDate').textContent = new Date(rec.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + `・${(SONGS[rec.song] || SONGS.fuji).name}の曲`;
+  $('zdGo').hidden = !(rec.bp && rec.bp.wps);
   $('title').value = ''; $('sPost').textContent = '投稿'; setNote(''); $('sheet').classList.remove('asking');
   $('zukan').classList.add('detail'); $('zkBody').scrollTop = 0;
 }
 $('zdBack').addEventListener('click', () => { $('zukan').classList.remove('detail'); cur = null; renderZukan(); });
+$('zdGo').addEventListener('click', () => { const bp = cur && cur.bp; if (!bp) return; $('zukan').classList.remove('detail'); cur = null; closeZukan(); gotoScene(bp); });
+$('backBtn').addEventListener('click', () => { const bp = backBP; document.body.classList.remove('canBack'); if (bp) gotoScene(bp, true); });
 // ---------- タイトル（画像の左下） ----------
 const CAP_FONT = 'Hiragino Sans, Yu Gothic, sans-serif';
 function captionSvg(aspect, ink, title, size) {
@@ -2668,7 +2802,7 @@ requestAnimationFrame(frame);
 
 // テスト用
 window.__asg = {
-  get SONG() { return SG; }, get PLAN() { return PLAN; }, MOODS, MOTIFS, motifsOf, switchTo, shiftKey, fujiFit, rateInfo: () => ({ rate, semis, pending: pendingRate && { ...pendingRate } }), pending: () => pendingSwitch && { key: pendingSwitch.key, tb: pendingSwitch.tb }, subjectsAt: () => subjectsAt(clockNow(), lastQ), JACK, useSong, songBufs, wp, evalQ, FUJI, CFG, STYLES,
+  get SONG() { return SG; }, get PLAN() { return PLAN; }, MOODS, MOTIFS, motifsOf, switchTo, shiftKey, fujiFit, gotoScene, blueprint: () => blueprint(clockNow()), zkRec: id => ZK.get(id), orbit: () => ({ ...orbit }), blast: () => blast && { ...blast }, bombNow: () => { blast = { at: null, i: tc, cen: bombCenter(lastQ) }; }, renderAt: c => { lastQ = evalQ(c, 1 / 60, true); engRender(E, lastQ, cv.width, cv.height, null); }, rateInfo: () => ({ rate, semis, pending: pendingRate && { ...pendingRate } }), pending: () => pendingSwitch && { key: pendingSwitch.key, tb: pendingSwitch.tb }, subjectsAt: () => subjectsAt(clockNow(), lastQ), JACK, useSong, songBufs, wp, evalQ, FUJI, CFG, STYLES,
   state: () => ({ playing, stopped, clock: clockNow(), zk: ZK.size, tc, aspect: curAspect, capLevel, scaleLv, gapEma, jsEma, ctx: actx && actx.state, cw: cv.width, ch: cv.height }),
   curves: () => ({ disp: Array.from(dispC), db: liveDb.slice() }),
   capture, zk: () => [...ZK.keys()], openZukan, openShot, lastQ: () => lastQ,
