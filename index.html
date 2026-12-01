@@ -24,6 +24,12 @@
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #frame::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
   #frame.shutter::after { animation: shutter .38s ease-out; }
+  /* 動画の書き出し（?render=1）：絵を画面いっぱいに。ボタンや通知は出さない（図鑑・写真が吸いこまれる動き・タップは出す） */
+  body.render header, body.render #dock, body.render #toast, body.render #backBtn, body.render #startOverlay { visibility: hidden !important; }
+  body.render #frame { position: fixed; left: 0; top: 0; width: 100vw !important; height: 100vh !important; border-radius: 0; box-shadow: none; }
+  .tapFx { position: fixed; z-index: 100; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; pointer-events: none;
+           background: rgba(255,255,255,.28); border: 2px solid rgba(255,255,255,.92); box-shadow: 0 0 18px rgba(255,255,255,.45); animation: tapfx .6s ease-out forwards; }
+  @keyframes tapfx { 0% { transform: scale(.35); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.45); opacity: 0; } }
   @keyframes shutter { 0% { opacity: .75; } 100% { opacity: 0; } }
   .flyShot { position: fixed; z-index: 60; pointer-events: none; transform-origin: 50% 50%; box-shadow: 0 10px 40px rgba(0,0,0,.5); object-fit: cover; }
 
@@ -1835,13 +1841,6 @@ const FEATURES = {
     W.L = [{ a: 1, p, h: 1, m: 0, ...L0 }, { a: 1, p, h: 1, m: 0, ...L0, yr: 1 }, { ...W.L[2], a: 0, ...L0 }];
     [W.bgKind, W.bg] = darkBg(r);
   }, (W, r) => { W.v.pitch = 0.32 + r() * 0.15; W.v.yawK += 0.7 * sgn(r); W.v.zoom = 1.2; }],
-  bomb: [(W, r) => {   // 爆弾：まるい玉（短い棒の球）と口金、口金から火花。キャプチャーすると爆発する
-    const v = W.v; Object.assign(v, { kap: PI, poly: 0, sph: 1, sphF: 0, squash: 1, sphTurns: 14, coilR: 0, radial: 0, trail: 0, fly: 0, mirror: 0, dual: 0, echo: 0, bar: 0.14, count: 180, ...STYLES.round, width: 0.9,
-      cap: 0, peak: 0, spine: 1, pitch: 0.12, fov: 30, zoom: 0.82, tx: 0, ty: 0.1, tz: 0, yawK: 0, rollK: 0, yawAmp: 0.15, yawSpd: 0.1, rollSpd: 0, spinSpd: 0.18, camLive: 0.4, hzOff: 1, refl: 0, floor: 0, grid: 0, glow: 1 });
-    W.lock = { roll: 0 };
-    W.L = [{ a: 1, p: P_BOMB, h: 1, m: 0, ...L0 }, { a: 1, p: P_BOMB2, h: 0.6, m: 0, ...L0, sc: 0.2, oy: 0.6 }, { ...W.L[2], a: 0, ...L0 }];
-    [W.bgKind, W.bg] = darkBg(r);
-  }, (W, r) => { W.v.zoom = 0.95; W.v.yawAmp = 0.08; }],   // 2小節目：少し寄って、火花が強くなる
   torus: [(W, r) => {   // 輪のまわりを巻く螺旋
     const v = W.v; Object.assign(v, { kap: PI, poly: 0, coilR: 0.12 + r() * 0.06, coilTurns: 5 + Math.floor(r() * 5), radial: 1, radSign: sgn(r), coilSpd: sgn(r) * (0.4 + r() * 0.4), strand: PI,
       bar: 0.45 + r() * 0.15, count: 50 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0, echo: 0, pitch: 0.4 + r() * 0.4, zoom: 1, yawAmp: 0.6, yawSpd: 0.3, camLive: 0.8 });
@@ -1888,13 +1887,13 @@ const FEATURES = {
   }, (W, r) => {   // 少し上へ。下から見上げる
     W.v.pitch = -0.28 - r() * 0.15; W.v.yawAmp = 0.7; W.v.zoom = 1.08; W.L.forEach(L => { L.oy = 0.1; });
   }],
-  fish: [(W, r) => {   // 魚：かんたんな輪郭の線から音の棒。目は小さな円
+  fish: [(W, r) => {   // 魚：かんたんな輪郭の線から音の棒（目はなし）
     Object.assign(W.v, { kap: PI, poly: 0, sph: 0, mirror: 1, dual: 0, bar: 0.45 + r() * 0.15, count: 90 + Math.floor(r() * 40), ...STYLES[pick(r, ['thin', 'dot', 'bar', 'round'])], spine: 1, peak: 0, echo: 0, cap: 0,
       glow: 1, stars: 1, floor: 0, refl: 0, grid: 0, scan: 0, ink: 0, hzOff: 1, zoom: 1, pitch: 0.05, fov: 30, yawAmp: 0.25, yawSpd: 0.3, rollSpd: 0, spinSpd: 0, camLive: 0.5 });
     W.v.width = Math.min(W.v.width, 0.55);
     W.lock = { yaw: 0, roll: 0, spin: 0, twPh: 0, coilPh: 0 };
     const x0 = -0.1;
-    W.L = [{ a: 1, p: P_FISH, h: 1, m: 0, ...L0, k: 4, kw: 1, ox: x0 }, { a: 1, p: 4, h: 0.7, m: 2, ...L0, sc: 0.1, ox: x0 + 0.53, oy: 0.1 }, { ...W.L[2], a: 0, ...L0 }];
+    W.L = [{ a: 1, p: P_FISH, h: 1, m: 0, ...L0, k: 4, kw: 1, ox: x0 }, { a: 0, p: 4, h: 0.7, m: 2, ...L0, sc: 0.1, ox: x0 + 0.53, oy: 0.1 }, { ...W.L[2], a: 0, ...L0 }];
     [W.bgKind, W.bg] = darkBg(r);
   }, (W, r) => {   // くるっと向きを変えて泳ぐ
     const x0 = 0.1; W.L[0].ox = x0; W.L[1].ox = x0 + 0.53; W.v.yawK += sgn(r) * PI; W.v.yawAmp = 0.35; W.v.pitch = 0.12;
@@ -1933,7 +1932,7 @@ FEATURES.oarfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 2; }, (W, r
 // 合体：分裂した並びのまま、つぎの形になる（ソフトクリームは1つずつフレーバーがちがう）
 const FORCE_JACK = new URLSearchParams(location.search).get('jack') || '';   // 確認用
 const FORCE_MARK = new URLSearchParams(location.search).get('mark') || '';
-const FORCE_RUN = !!new URLSearchParams(location.search).get('run'), FORCE_TPLAIN = !!new URLSearchParams(location.search).get('tplain'), FORCE_ECL = !!new URLSearchParams(location.search).get('ecl');   // 確認用   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
+const FORCE_RUN = !!new URLSearchParams(location.search).get('run'), FORCE_TPLAIN = !!new URLSearchParams(location.search).get('tplain');   // 確認用   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
 const JACK = {
   cream: Object.assign((W, r) => { FEATURES.tornado[0](W, r); FEATURES.tornado[1](W, r);
     const rs = W.L[0].rs; W.L[1] = { ...W.L[2], kp1: PI, p: FLAVORS.choco }; W.L[2].p = FLAVORS.vanilla; W.L[0].rs = rs; W.flavor = 'all'; }, { feature: 'tornado', step: 1 }),
@@ -2058,7 +2057,7 @@ function wp(i) {
     } else if (mood === 'dropCam') {   // サビの間の小節：カメラだけ動く（特徴的なグラフィックの間はそのまま）
       W.feature = P.feature; W.fstep = P.fstep; W.flavor = P.flavor; W.lockTall = P.lockTall; W.tallSwap = P.tallSwap; W.carryOut = P.carryOut; W.carried = P.carried;
       W.baran = P.baran;
-      if (P.mark || P.eclipse) { W.mark = P.mark; W.markL1 = P.markL1; W.eclipse = P.eclipse; W.eclL1 = P.eclL1; W.lock = { spin: 0, roll: 0, yaw: 0 }; }   // マーク・月蝕は向きを変えない
+      if (P.mark) { W.mark = P.mark; W.markL1 = P.markL1; W.lock = { spin: 0, roll: 0, yaw: 0 }; }   // マークは向きを変えない
       else if (!P.feature || ['dna', 'uni', 'cylinder', 'torus', 'baran', 'kurage', 'gear', 'saturn', 'infinity', 'aurora', 'crown', 'sakura'].includes(P.feature)) {
         const ms = ['orbit', 'roll', 'zoom', 'tilt', 'flip', 'roll'], n = 1 + (r() < 0.5 ? 1 : 0);
         shuffle(ms, r).slice(0, n).forEach(m => MOVES[m](W, r, moodOf('drop')));
@@ -2067,10 +2066,12 @@ function wp(i) {
     } else if (FP[bar]) {   // 特徴的なグラフィック
       const [name, k] = FP[bar];
       W.feature = name; W.fstep = k;
-      if (k === 0) { if (!P.feature || P.feature !== name) clearFeature(W); }
+      const midIn = k > 0 && P.feature !== name;   // 曲の切りかえなどで、途中の段から始まるとき
+      if (k === 0 || midIn) { if (!P.feature || P.feature !== name) clearFeature(W); }
       else { W.lockTall = P.lockTall; W.tallSwap = P.tallSwap; }
+      if (midIn) for (let q = 0; q < k; q++) FEATURES[name][q](W, r);   // 前の段から順にやりなおし、前の形と混ざらないように（花火にオーロラが混ざるなど）
       FEATURES[name][k](W, r);
-      const order = k === 0 ? ['shape', 'coil', 'layers', 'style', 'trail', 'twist', 'fly', 'color', 'fx', 'cam', 'spin'] : ['layers', 'shape', 'cam', 'style', 'spin'];
+      const order = k === 0 || midIn ? ['shape', 'coil', 'layers', 'style', 'trail', 'twist', 'fly', 'color', 'fx', 'cam', 'spin'] : ['layers', 'shape', 'cam', 'style', 'spin'];
       stagger(W, P, order, r, 0.5);
       if (W.winAll === 'layers-long') W.win.layers = [0, 1];   // 噛み合わせは、通り抜ける動きをゆっくり見せる
       if (W.fast) { W.win.cam = W.win.lock = [0.42, 0.62]; W.win.layers = [0.5, 0.85]; W.win.shape = [0.3, 0.6]; }   // 望遠鏡：一気にのぞきこむ
@@ -2094,18 +2095,9 @@ function wp(i) {
       // 早回し・遅回し：ときどき（基本の変化の6%）、どこでも。2つの三角形が右向き（早回し）か左向き（遅回し）に並ぶマーク
       const basicP = !P.feature && !P.scene && !P.carried && !P.mark && (P.v.cpW || 0) < 0.5;
       const mark = jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && r() < 0.06 ? (r() < 0.5 ? 'ff' : 'rew') : null;
-      const circP = basicP && Math.abs(P.v.kap) >= 0.95 * PI && P.v.poly < 0.4 && (P.v.sph || 0) < 0.3 && (P.v.coilR || 0) < 0.15 && (P.v.radial || 0) < 0.2;
-      const ecl = !mark && !jack && !carry && (FORCE_ECL ? basicP && i > 1 : circP && r() < 0.03);   // 円の派生：3%で月蝕（激レア）
       if (jack) {
         JACK[jack](W, r); W.feature = JACK[jack].feature; W.fstep = JACK[jack].step; W.jack = jack;
         stagger(W, P, ['color', 'shape', 'layers', 'style', 'fx', 'cam'], r, 0.5);
-      } else if (ecl) {   // 月蝕：赤い月に、満月が横から来て重なる
-        W.eclipse = true; W.eclL1 = { ...P.L[1] };
-        Object.assign(W.v, { kap: -2 * PI, poly: 0, spinSpd: 0.04, twist: 0, twSpd: 0, trail: 0, fly: 0, mirror: 0, echo: 0, layerDepth: 0, dual: 0, coilR: 0, radial: 0, sph: 0, bar: 0.62, count: 170,
-          ...STYLES.thin, pitch: 0.04, fov: 28, zoom: 1.08, tx: 0, ty: 0, tz: 0, yawK: 0, rollK: 0, yawAmp: 0.03, camLive: 0.3 });
-        W.L = [{ ...L0, a: 1, p: P_BLOOD, h: 1, m: 0 }, { ...L0, a: 1, p: P_MOON, h: 0.92, m: 0, ox: 0.1, oy: 0.035 }, { ...W.L[2], a: 0 }];
-        W.lock = { spin: 0, roll: 0, yaw: 0 }; W.bgKind = 'night'; W.bg = BGK.night(r);
-        stagger(W, P, ['color', 'shape', 'layers', 'cam'], r, 0.4);
       } else if (mark) {
         const d = 0.118, L = { ...W.L[0], a: 1, rot: 0, us: 0, sc: 1, cr: 1, oy: 0 };
         W.mark = mark; W.markL1 = { ...P.L[1] };
@@ -2120,7 +2112,6 @@ function wp(i) {
       else if (P.mark) {   // マークのあとは、1つの三角形にもどる
         W.L = [{ ...W.L[0], ox: 0, cr: 0 }, { ...P.markL1 }, W.L[2]]; order.push('layers');
       }
-      else if (P.eclipse) { W.L = [W.L[0], { ...P.eclL1 }, W.L[2]]; order.push('layers'); }   // 月蝕のあと
       else if (P.carried) {   // その次の変化で、ゆっくり1つにまとまる
         W.v.cpW = 0; W.L.forEach(l => Object.assign(l, { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, cr: 0 })); order.push('split', 'layers');
         if (P.baran) { Object.assign(W.v, { taper: 0, base: 0, layerDepth: 0 }); MOVES.color(W, r, M); W.L[1].a = 0; W.L[2].a = 0; W.touched.add('color'); order.push('style', 'color'); }   // バランから、ふつうの形へ
@@ -2178,7 +2169,7 @@ function blend(F, B, c) {   // F（始まりの状態）から B（目標点）�
   v.cpN = T.v.cpW > 0 ? T.v.cpN : F.v.cpN ?? 1;   // 分裂の数は混ぜない
   const xc = ex('color'), xL = ex('layers');
   const bg = { sky: [0, 1, 2].map(k => mixC3(F.bg.sky[k], T.bg.sky[k], xc)), gnd: [0, 1].map(k => mixC3(F.bg.gnd[k], T.bg.gnd[k], xc)), ink: mixC3(F.bg.ink, T.bg.ink, xc), cap: mixC3(F.bg.cap, T.bg.cap, xc) };
-  const L = T.L.map((Lb, j) => { const La = T.eclipse && j === 1 && (F.L[j].a ?? 0) < 0.5 ? { ...F.L[j], ...Lb, ox: 1.6, oy: 0.12 } : F.L[j], o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
+  const L = T.L.map((Lb, j) => { const La = F.L[j], o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
     for (const k of ['a', 'h', 'ox', 'oy', 'sc', 'rot', 'us', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr']) o[k] = lerp(La[k] ?? 0, Lb[k] ?? 0, xL);
     // レイヤーごとの形：ちがう形どうしは、いったん基本の形をとおってから
     const ka = La.kw > 0 ? La.k || 0 : 0, kb = Lb.kw > 0 ? Lb.k || 0 : 0, wa = ka ? La.kw : 0, wb = kb ? Lb.kw : 0;
@@ -2228,11 +2219,6 @@ function evalQ(c, dt, live) {
   if (live && orbit.arm && !B.scene && B.feature !== 'tornado' && c >= B.s) { orbit.arm = false; orbit.i = tc; }
   if (orbit.i !== null) { if (tc === orbit.i) { const N = wp(tc + 1), p = clamp((c - B.s) / Math.max(0.5, N.s - B.s)); Q.yaw += orbit.dir * TAU * 3 * (p * p * (3 - 2 * p)); Q.pitch += 0.18 * Math.sin(PI * p); } else if (tc > orbit.i) orbit.i = null; }
   // 爆弾の爆発：玉はすぐ消え、次の形はあとからふわっと出る。画面がゆれる
-  if (blast && blast.at === null) { blast.at = c; boom(); }   // 撮影（画像づくり）が終わった最初のコマから爆発する
-  if (blast) { const d = c - blast.at;
-    if (tc === blast.i) { const k = smooth01(0, 0.08, d); Q.L.forEach(l => { l.a *= 1 - k; }); }
-    else if (tc > blast.i) { const k = smooth01(B.s, B.s + 0.6 * (B.e - B.s), c); Q.L.forEach(l => { l.a *= k; }); if (k >= 1 && d > 2) blast = null; }
-    if (blast && d >= 0) { const sh = Math.exp(-d / 0.35); Q.yaw += 0.05 * sh * Math.sin(d * 71); Q.pitch += 0.035 * sh * Math.sin(d * 53 + 1); Q.zoom *= 1 + 0.1 * Math.exp(-d / 0.18); } }
   const G = B.cpGrow ? B : tc > 0 && wp(tc - 1).cpGrow && B.carried ? wp(tc - 1) : null;
   if (G) {   // うにの分裂：1.75拍ごとに倍々（次の形へ変わり始めるまでに増えきる）
     const st = Math.round(Math.log2(Q.cpN || 2)), el = c - G.s - 0.25 * BEAT, k = clamp(Math.floor(el / (1.75 * BEAT)) + 1, 1, st);
@@ -2264,7 +2250,6 @@ function evalQ(c, dt, live) {
   lastS = S;
   { const pp = ph + (bt % 2) * BEAT; Q.pulse = live ? Math.exp(-pp / 0.34) * (1 - Math.exp(-pp / 0.05)) : 0; }   // クラゲの拍動（2拍ごと）
   if (live) { const F2 = burstsAt(c); Q.bursts = F2.bursts; for (const b of F2.bursts) Q.flash = Math.max(Q.flash, 0.04 * Math.max(0, 1 - b.age / 0.15)); }
-  if (live) bombBursts(c, B, Q);
   return Q;
 }
 // ---------- 花火：拍ごとに咲いて、音に合わせて動きながら、落ちて消える。玉は立体 ----------
@@ -2275,40 +2260,7 @@ function featureW(t, name) {   // その時刻に、その特徴的なグラフ�
   let x = 1; if (w && A !== B) { const s = B.s + w[0] * span, e = B.s + w[1] * span; x = ease((t - s) / Math.max(1e-3, e - s)); }
   return (A.feature === name ? 1 - x : 0) + (B.feature === name ? x : 0);
 }
-// 爆弾：口金の火花と、撮ったときの爆発（玉と同じ円を大きく広げた輪が、何重にも）
 const orbit = { arm: false, i: null, dir: 1 };
-let blast = null;
-function bombCenter(Q) { const l = Q.L[0]; return [l.ox || 0, l.oy || 0]; }   // 球の中心
-function bombBursts(c, B, Q) {
-  const FIRE = [['#ff4a12', '#ffe27a'], ['#ff7a1a', '#fff3c0'], ['#d81e05', '#ffb347']];
-  if (B.feature === 'bomb' && !(blast && blast.i === tc)) {   // 火花：口金のまわりで、ぱちぱち
-    const l1 = Q.L[1], fx = (l1.ox || 0), fy = (l1.oy || 0) + 0.13 * (l1.sc || 0.2) / 0.2, hot = B.fstep === 1 ? 1.5 : 1;
-    for (let q = 0; q < 3; q++) { const r = mulberry(Math.floor(c * 24) * 31 + q * 7 + 3), s = (0.025 + r() * 0.035) * hot;
-      Q.bursts.push({ x: fx + (r() - 0.5) * 0.04, y: fy + (r() - 0.3) * 0.04, z: 0.05, s, a: 0.9, age: 0.1, row: 0, c0: rgb('#ffb347'), c1: rgb('#fffbe0'), seg: 0, n: 40, w: 0.25, len: 1.6 }); }
-  }
-  if (!blast) return;
-  const d = c - blast.at; if (d < 0 || d > 2.2) return;
-  const [bx, by] = blast.cen;
-  [[0, 1.1], [0.06, 0.75], [0.14, 1.35], [0.24, 0.55], [0.34, 1.25]].forEach(([lag, smax], q) => {
-    const age = d - lag; if (age < 0) return;
-    const s = 0.25 + smax * (1 - Math.exp(-age / 0.3)), a = Math.exp(-age / (0.38 + q * 0.04)), hot = Math.max(0, 1 - age / 0.35), pal = FIRE[q % FIRE.length];
-    Q.bursts.push({ x: bx, y: by, z: 0.02 * q, s, a, age, row: 0, c0: mixC3(rgb(pal[0]), [1, 1, 1], hot * 0.6), c1: mixC3(rgb(pal[1]), [1, 1, 1], hot * 0.8), seg: q % 2, n: 120, w: 0.2, len: 1.1 - q * 0.1 });
-  });
-  Q.flash = Math.max(Q.flash || 0, 0.6 * Math.exp(-d / 0.1));
-}
-let boomNoise = null;
-function boom() {   // 爆発の音：低いドンと、ざーっというノイズ（スペクトラムにも出る）
-  try {
-    const t = actx.currentTime + 0.01, sr = actx.sampleRate;
-    if (!boomNoise) { boomNoise = actx.createBuffer(1, sr * 2, sr); const d = boomNoise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-    const n = actx.createBufferSource(); n.buffer = boomNoise; const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(6000, t); f.frequency.exponentialRampToValueAtTime(300, t + 1.4);
-    const g = actx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.55, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
-    n.connect(f).connect(g).connect(analyser); n.start(t); n.stop(t + 1.7);
-    const o = actx.createOscillator(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.5);
-    const og = actx.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.linearRampToValueAtTime(0.8, t + 0.008); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-    o.connect(og).connect(analyser); o.start(t); o.stop(t + 1);
-  } catch (e) {}
-}
 function burstsAt(c) {
   const bursts = [], LIFE = 2.6, wide = curAspect === 'wide';
   for (let b = Math.floor((c - LIFE) / BEAT); b <= Math.floor(c / BEAT); b++) {
@@ -2400,12 +2352,14 @@ function shiftKey(d) {
 const SNAPS = [];
 function sceneTick(c) {
   const b = Math.floor(c / BAR); if (SNAPS.length && SNAPS[SNAPS.length - 1].bar === b) return;
-  SNAPS.push({ bar: b, clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, off: { ...angOff }, lay: layerAng.slice() }); if (SNAPS.length > 6) SNAPS.shift();
+  SNAPS.push({ bar: b, clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, off: { ...angOff }, lay: layerAng.slice(), locks: lockState(), orb: { ...orbit } }); if (SNAPS.length > 6) SNAPS.shift();
 }
+// カメラを「まっすぐにそろえる」途中の状態（いまの目標点と1つ前のぶん）。もどったときに、その時点の状態からやりなおす
+function lockState() { const o = {}; for (const i of [tc - 1, tc]) { const W = WPS.get(i); if (W && (W.lockT || W.lockD)) o[i] = { lockT: W.lockT ? { ...W.lockT } : undefined, lockD: W.lockD ? { ...W.lockD } : undefined }; } return o; }
 const bpJSON = o => JSON.parse(JSON.stringify(o, (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : v instanceof Set ? [...v] : v));
 function blueprint(c, now) {
   const st = now ? null : [...SNAPS].reverse().find(q => q.clock <= c - BAR * 0.75 && q.song === SG.key && q.seed === SEED && q.semis === semis);   // 1小節ほど前から
-  const base = st || { clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, off: { ...angOff }, lay: layerAng.slice() };
+  const base = st || { clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, off: { ...angOff }, lay: layerAng.slice(), locks: lockState(), orb: { ...orbit } };
   const wps = []; for (let i = Math.max(0, base.tc - 1); i <= tc + 2; i++) wps.push([i, wp(i)]);
   try { return bpJSON({ v: 1, ...base, wps }); } catch (e) { return null; }
 }
@@ -2415,12 +2369,17 @@ async function gotoScene(bp, back) {
   if (!songBufs[bp.song]) { try { await loadSong(bp.song); } catch (e) { toast('曲を読み込めませんでした'); return; } }
   backBP = back ? null : blueprint(clockNow(), true);   // いまの場面を覚えておく
   if (playing) stopAudio();
-  orbit.arm = false; orbit.i = null; blast = null;
+  Object.assign(orbit, { arm: false, i: null }, bp.orb || {});   // ふつうの竜巻のあとの周回も、その時点の状態に
   if (bp.seed !== SEED) { SEED = bp.seed; FEATURE_SEQ = makeFeatureSeq(); for (const k in MOTIF_SEQ) delete MOTIF_SEQ[k]; }
   setSongVars(bp.song); document.body.dataset.song = bp.song;
-  WPS.clear(); for (const [i, W] of bp.wps) { const w = JSON.parse(JSON.stringify(W)); delete w.lockD; WPS.set(i, w); }   // まっすぐにそろえる処理は、もう一度やりなおす
+  WPS.clear();
+  for (const [i, W] of bp.wps) {   // まっすぐにそろえる処理は、その時点の状態から（古い記録は、そろえなおす）
+    const w = JSON.parse(JSON.stringify(W)); delete w.lockT; delete w.lockD;
+    const ls = bp.locks && bp.locks[i]; if (ls) { if (ls.lockT) w.lockT = ls.lockT; if (ls.lockD) w.lockD = ls.lockD; }
+    WPS.set(i, w);
+  }
   tc = bp.tc; clockBase = bp.clock; semis = bp.semis; rate = Math.pow(2, semis / 12); pendingRate = null;
-  Object.assign(angFree, bp.ang); Object.assign(angOff, bp.off || {}); (bp.lay || []).forEach((v, j) => { layerAng[j] = v; });
+  Object.assign(angFree, bp.ang); for (const k in angOff) angOff[k] = bp.off ? bp.off[k] || 0 : 0; (bp.lay || []).forEach((v, j) => { layerAng[j] = v; });
   motifDone.clear(); SNAPS.length = 0; buildProg();
   play();
   document.body.classList.toggle('canBack', !!backBP);
@@ -2475,6 +2434,7 @@ function frame(now) {
   if (playing) {
     const c = clockNow();
     switchTick(c); updateCurves(dt, c); motifTick(); Q = evalQ(c, dt, true); progFrame(c); sceneTick(c);
+    if (window.__camRec) window.__camRec.push([c, tc, Q.yaw, Q.pitch, Q.roll, Q.spin || 0, Q.zoom, Q.tx || 0, Q.ty || 0, Q.tz || 0, dt]);   // 確認用
   } else { idleCurves(t, dt); Q = evalQ(0, 0, false); Q.time = t; Q.L.forEach(L => { L.ra = L.rb = 0; L.rm = 0; }); }
   sizeCanvas();
   engRender(E, Q, cv.width, cv.height, null);
@@ -2515,14 +2475,14 @@ $('resumeBtn').addEventListener('click', () => { if (viewAspect() !== curAspect)
 // ---------- 図鑑：レアリティごとの欄（暗くて名前だけ）→ キャプチャーすると画像で埋まる ----------
 const FEAT_NAMES = [['dna', 'DNA'], ['hanabi', '花火'], ['kami', '噛み合わせ'], ['uni', 'うに'], ['cylinder', '円柱のらせん'], ['tornado', '竜巻'], ['tunnel', 'トンネル'], ['terrain', '山脈'],
   ['torus', '輪の螺旋'], ['baran', 'バラン'], ['kurage', 'クラゲ'], ['fish', '魚'], ['gear', '歯車'], ['saturn', '土星'], ['infinity', '∞（無限）'], ['aurora', 'オーロラ'],
-  ['crown', '王冠'], ['sensu', '扇'], ['sakura', '桜'], ['grid', 'グリッド'], ['bomb', '爆弾']];
+  ['crown', '王冠'], ['sensu', '扇'], ['sakura', '桜'], ['grid', 'グリッド']];
 const ZK_GROUPS = [
   { n: '★ 基本の形', items: [['b:hz', '地平線'], ['b:arc', '弧'], ['b:circle', '円'], ['b:incircle', '内向きの円'], ['b:tri', '三角形'], ['b:sq', '四角形'], ['b:penta', '五角形'], ['b:hexa', '六角形'], ['b:octa', '八角形']] },
   { n: '★★ 特徴的なグラフィック', items: [['fuji', '富士山'], ...FEAT_NAMES] },
   { n: '★★★ レア', items: [['ff', '早回し'], ['rew', '遅回し'], ['uni_split', 'うにの分裂'], ['sailfish', 'バショウカジキ'], ['oarfish', 'リュウグウノツカイ'],
     ...FLAVOR_KEYS.map(f => ['cream_' + f, `ソフトクリーム（${{ vanilla: 'バニラ', choco: 'チョコ', strawberry: 'いちご', matcha: '抹茶', mix: 'ミックス' }[f]}）`]),
     ...Object.values(MOTIFS).map(M => [M.zk, M.n])] },
-  { n: '★★★★ 激レア', items: [['eclipse', '月蝕'], ['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
+  { n: '★★★★ 激レア', items: [['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
 ];
 const ZK_NAME = Object.fromEntries(ZK_GROUPS.flatMap(g => g.items.map(([id, n]) => [id, n])));
 const ZK_TOTAL = Object.keys(ZK_NAME).length, OTHER_MAX = 12;
@@ -2548,7 +2508,6 @@ function subjectsAt(c, Q) {
   const B = wp(tc), A = tc > 0 ? wp(tc - 1) : null, x = clamp((c - B.s) / Math.max(1e-3, B.e - B.s)), W = x >= 0.5 || !A ? B : A;
   if (W.scene === 'fuji' && (W !== B || x > 0.6)) add('fuji');
   if (W.mark && (W !== B || x > 0.6)) { add(W.mark); return [...out]; }   // 早回し・遅回しのマーク
-  if (W.eclipse && (W !== B || x > 0.6)) { add('eclipse'); return [...out]; }   // 月蝕
   const f = W.feature, cpOn = (Q.cpW || 0) > 0.5 && (Q.cpPh ?? 1) > 0.5;
   if (f) {
     if (W.jack) { if (W.jack === 'cream') { for (let k = 0; k < Math.min(5, Q.cpN || 1); k++) add('cream_' + FLAVOR_KEYS[k]); } else add(f); }   // 合体：写っているものの欄が一度に埋まる
@@ -2578,16 +2537,15 @@ async function capture() {
   if (to) switchTo(to);   // きっかけの形：次の小節の頭で、べつの曲へ（撮る処理より先に予約）
   const mk = sids.includes('ff') ? 1 : sids.includes('rew') ? -1 : 0, shifted = mk ? shiftKey(mk) : 0;   // 早回し・遅回し
   { const TW = wp(tc), cNow = clockNow();
-    if (sids.includes('bomb') && TW.feature === 'bomb' && !blast) { blast = { at: null, i: tc, cen: bombCenter(Q) }; }   // 爆弾：その場で爆発
     if (sids.includes('tornado') && TW.feature === 'tornado' && TW.v.tplain) { orbit.arm = true; orbit.i = null; orbit.dir = Math.random() < 0.5 ? -1 : 1; } }   // ふつうの竜巻：次の形のまわりを高速で
   const bp = blueprint(clockNow());   // その場面の設計図（図鑑から、もどれるように）
   $('frame').classList.remove('shutter'); void $('frame').offsetWidth; $('frame').classList.add('shutter');
   try {
     let c = null;
-    for (const sc of touchy ? [1.5, 1] : [2, 1.5, 1]) { try { c = engSnapshot(E, Q, Math.round(A.w * sc), Math.round(A.h * sc)); break; } catch (e) { c = null; } }   // スマホは少し小さめ（止まって見えないように）
+    for (const sc of RENDER ? [1] : touchy ? [1.5, 1] : [2, 1.5, 1]) { try { c = engSnapshot(E, Q, Math.round(A.w * sc), Math.round(A.h * sc)); break; } catch (e) { c = null; } }   // スマホは少し小さめ（止まって見えないように）
     if (!c) throw new Error('snap');
     const tc2 = scaled(c, 420);
-    flyToZukan(tc2.toDataURL('image/jpeg', 0.8));
+    flyToZukan(RENDER ? scaled(c, 1280).toDataURL('image/jpeg', 0.9) : tc2.toDataURL('image/jpeg', 0.8));
     const [full, thumb] = await Promise.all([toBlob(c, 'image/jpeg', 0.92), toBlob(tc2, 'image/jpeg', 0.84)]);
     const ids = sids.length ? sids : ['other:' + Date.now()], fresh = ids.filter(id => ZK_NAME[id] && !ZK.has(id)), at = Date.now();
     for (const id of ids) {
@@ -2809,30 +2767,73 @@ requestAnimationFrame(frame);
 // OfflineAudioContext の中で曲を鳴らし、1コマごとに止めて（suspend）解析→描画→画素を送る。音も最後に書き出す
 async function renderRun(o) {
   const sr = 48000, fps = o.fps || 60;
-  RW = o.w || 1920; RH = o.h || 1080; curAspect = 'wide'; sizeCanvas();
+  RW = o.w || 1920; RH = o.h || 1080; curAspect = 'wide'; ASPECTS.wide = { w: RW, h: RH }; document.body.classList.add('render'); sizeCanvas();
   if (o.seed != null && o.seed !== SEED) { SEED = o.seed; FEATURE_SEQ = makeFeatureSeq(); for (const k in MOTIF_SEQ) delete MOTIF_SEQ[k]; }
   initAudio(new OfflineAudioContext(2, Math.ceil(o.len * sr), sr));
   for (const k of Object.keys(SONGS)) await loadSong(k);
   useSong('fuji'); clockBase = 0; tc = 0; play();
   const gl = cv.getContext('webgl2'), px = o.dry ? null : new Uint8Array(RW * RH * 4);
   const log = [], acts = (o.script || []).map(a => ({ ...a })), qt = t => Math.round(t * sr / 128) * 128 / sr;
-  let n = 0, ai = 0, since = null, lastTc = -1, lastSong = '', endClock = null, holdFrom = null;
+  let n = 0, ai = 0, since = null, lastTc = -1, lastSong = '', endClock = null, holdFrom = null, lastFire = 0;
+  const tweens = [];
+  const animSync = vms => {   // 画面の動き（写真が吸いこまれる・図鑑が開く・タップ）を、書き出しの時刻にそろえる
+    for (const a of document.getAnimations()) {
+      if (a.__v0 == null) { a.__v0 = vms; a.pause(); }
+      const t = vms - a.__v0, end = a.effect ? a.effect.getComputedTiming().endTime : 0;
+      if (t >= end && end !== Infinity) { if (a.playState !== 'finished') a.finish(); const tg = a.effect && a.effect.target; if (tg && (tg.classList.contains('tapFx') || tg.classList.contains('flyShot'))) tg.remove(); }
+      else a.currentTime = t;
+    }
+    for (let k = tweens.length - 1; k >= 0; k--) { const w = tweens[k], p = Math.min(1, (vms / 1000 - w.t0) / w.dur), e = p * p * (3 - 2 * p); w.el[w.prop] = w.from + (w.to - w.from) * e; if (p >= 1) tweens.splice(k, 1); }
+  };
+  const uiActive = () => !!document.querySelector('.flyShot, .tapFx') || $('zukan').classList.contains('show') ||
+    document.getAnimations().some(a => a.animationName === 'shutter' && a.playState !== 'finished');
+  const pick = sel => sel.startsWith('alt:') ? [...document.querySelectorAll('#zkGrid .zt.got img')].find(im => im.alt === sel.slice(4))?.parentElement : document.querySelector(sel);
+  const decodeAll = () => Promise.all([...document.querySelectorAll('#zukan img')].filter(im => im.src).map(im => im.decode().catch(() => {})));
   const oneFrame = async () => {
     const c = clockNow();
     switchTick(c); updateCurves(1 / fps, c); motifTick(); const Q = evalQ(c, 1 / fps, true); sceneTick(c); lastQ = Q;
     const from = o.from || 0, to = o.to || 1e9;
-    if (!o.dry && n >= from - 20 && n < to) { engRender(E, Q, RW, RH, null); if (n >= from) { gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px); const r = await fetch('/frame?f=' + (o.name || 'video'), { method: 'POST', body: px }); if (!r.ok) throw new Error('post'); } }
+    animSync(n / fps * 1000);
+    if (window.gc && n % 20 === 0) window.gc();   // 1コマごとに大きな画素データを送るので、こまめに片づける
+    if (!o.dry && n >= from - 20 && n < to) {
+      engRender(E, Q, RW, RH, null);
+      if (n >= from) {
+        if (o.forceShot || uiActive()) await window.uiShot(o.name || 'video');   // 画面の上の動きがあるコマは、ページごと撮る
+        else { gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px); const r = await fetch('/frame?f=' + (o.name || 'video'), { method: 'POST', body: px }); if (!r.ok) throw new Error('post'); }
+      }
+    }
     else if (o.shots && o.shots.includes(n)) { const sp = new Uint8Array(RW * RH * 4); engRender(E, Q, RW, RH, null); gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, sp); await fetch('/shot?n=' + n, { method: 'POST', body: sp }); }
-    if (tc !== lastTc || SG.key !== lastSong) { const W = wp(tc); log.push({ n, t: +(n / fps).toFixed(3), c: +c.toFixed(3), song: SG.key, bar: +((c % DUR) / BAR).toFixed(2), tc, f: W.feature || '', st: W.fstep, mark: W.mark || '', ecl: !!W.eclipse, jack: W.jack || '', tp: W.v && W.v.tplain ? 1 : 0, run: W.run ? 1 : 0, rate: +rate.toFixed(4) }); lastTc = tc; lastSong = SG.key; }
+    if (tc !== lastTc || SG.key !== lastSong) { const W = wp(tc); log.push({ n, t: +(n / fps).toFixed(3), c: +c.toFixed(3), song: SG.key, bar: +((c % DUR) / BAR).toFixed(2), tc, f: W.feature || '', st: W.fstep, mark: W.mark || '', jack: W.jack || '', tp: W.v && W.v.tplain ? 1 : 0, run: W.run ? 1 : 0, rate: +rate.toFixed(4) }); lastTc = tc; lastSong = SG.key; }
+    if (o.camLog) log.push({ cam: [n, +c.toFixed(4), tc, +Q.yaw.toFixed(4), +Q.pitch.toFixed(4), +Q.roll.toFixed(4), +(Q.spin || 0).toFixed(4), +Q.zoom.toFixed(4), +(Q.tx || 0).toFixed(4), +(Q.ty || 0).toFixed(4), +(Q.tz || 0).toFixed(4), +(Q.fov || 0).toFixed(3), SG.key] });
     if (o.probe && o.probe.includes(n)) log.push({ probe: n, c: +c.toFixed(3), tc, yaw: +Q.yaw.toFixed(3), roll: +Q.roll.toFixed(3), pitch: +Q.pitch.toFixed(3), spin: +(Q.spin || 0).toFixed(3), kap: +Q.kap.toFixed(3), zoom: +Q.zoom.toFixed(3), mirror: +(Q.mirror || 0).toFixed(2), lock: JSON.stringify(wp(tc).lock || {}), lockT: wp(tc).lockT, ang: JSON.stringify(angFree) });
     // 台本：順番に1つずつ
     const a = acts[ai];
     if (a) {
       const bar = (c % DUR) / BAR;
+      const tNow = n / fps, when = (!a.song || SG.key === a.song) && (a.after == null || tNow >= a.after) && (a.delay == null || tNow >= lastFire + a.delay) &&
+        (a.bar == null || (bar >= a.bar - 1e-6 && bar < a.bar + 0.5));
       if (a.type === 'capture') {
-        const ok = (!a.song || SG.key === a.song) && (a.after == null || n / fps >= a.after) && (!a.want || subjectsAt(c, Q).includes(a.want));
-        if (ok) { if (holdFrom == null) holdFrom = n / fps; } else holdFrom = null;
-        if (ok && n / fps - holdFrom >= (a.hold || 0)) { const sids = subjectsAt(c, Q); capture(); log.push({ ev: 'capture', n, t: +(n / fps).toFixed(3), c: +c.toFixed(3), song: SG.key, want: a.want, sids }); ai++; holdFrom = null; }
+        const re = a.want ? new RegExp(a.want) : null, ok = when && (!re || subjectsAt(c, Q).some(id => re.test(id)));
+        if (ok) { if (holdFrom == null) holdFrom = tNow; } else holdFrom = null;
+        if (ok && tNow - holdFrom >= (a.hold || 0)) { const sids = subjectsAt(c, Q); await capture(); log.push({ ev: 'capture', n, t: +tNow.toFixed(3), c: +c.toFixed(3), song: SG.key, want: a.want, sids }); ai++; holdFrom = null; lastFire = tNow; }
+      } else if (a.type === 'click' && when) {
+        const el = pick(a.sel); if (!el) throw new Error('no el ' + a.sel);
+        if (a.sel === '#zdGo') { const bp = cur && cur.bp; if (!bp) throw new Error('no bp'); endClock = (Math.floor(bp.clock / DUR) + 1) * DUR; log.push({ ev: 'goto', n, t: +tNow.toFixed(3), c: +c.toFixed(3), to: bp.clock, endClock }); }
+        el.click(); await new Promise(r => setTimeout(r, 30)); await decodeAll();
+        log.push({ ev: 'click', sel: a.sel, n, t: +tNow.toFixed(3) }); ai++; lastFire = tNow;
+      } else if (a.type === 'tap' && when) {
+        const el = pick(a.sel); if (!el) throw new Error('no el ' + a.sel); const r = el.getBoundingClientRect(), d = document.createElement('div');
+        d.className = 'tapFx'; d.style.left = (r.left + r.width / 2) + 'px'; d.style.top = (r.top + r.height / 2) + 'px'; document.body.appendChild(d);
+        log.push({ ev: 'tap', sel: a.sel, n, t: +tNow.toFixed(3) }); ai++; lastFire = tNow;
+      } else if (a.type === 'scroll' && when) {
+        const box = $('zkBody'), el = pick(a.sel); if (!el) throw new Error('no el ' + a.sel);
+        const to2 = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - (a.pad || 40)));
+        tweens.push({ el: box, prop: 'scrollTop', from: box.scrollTop, to: to2, t0: tNow, dur: a.dur || 0.7 });
+        log.push({ ev: 'scroll', n, t: +tNow.toFixed(3), to: to2 }); ai++; lastFire = tNow;
+      } else if (a.type === 'bp' && when) {   // 確認用：その場の設計図をとっておく
+        (window.__bps = window.__bps || []).push(blueprint(c, !!a.now)); log.push({ ev: 'bp', n, t: +tNow.toFixed(3), c: +c.toFixed(3), k: window.__bps.length - 1, bpc: window.__bps[window.__bps.length - 1]?.clock }); ai++; lastFire = tNow;
+      } else if (a.type === 'gotoBp' && when) {
+        const bp = window.__bps[a.k]; gotoScene(bp); log.push({ ev: 'gotoBp', n, t: +tNow.toFixed(3), k: a.k, to: bp.clock }); ai++; lastFire = tNow;
       } else if (a.type === 'goto') {
         if ((!a.song || SG.key === a.song) && Math.floor(bar + 1e-6) === a.bar && (a.after == null || n / fps >= a.after)) {
           const rec = ZK.get(a.id); if (!rec || !rec.bp) throw new Error('no bp ' + a.id);
@@ -2843,6 +2844,7 @@ async function renderRun(o) {
     }
     n++;
   };
+  if (!o.dry) await fetch('/begin?f=' + (o.name || 'video'), { method: 'POST' });
   await oneFrame();
   const done = await new Promise((resolve, reject) => {
     const step = () => { oneFrame().then(() => {
@@ -2868,7 +2870,7 @@ window.renderRun = renderRun;
 
 // テスト用
 window.__asg = {
-  get SONG() { return SG; }, get PLAN() { return PLAN; }, MOODS, MOTIFS, motifsOf, switchTo, shiftKey, fujiFit, gotoScene, blueprint: () => blueprint(clockNow()), zkRec: id => ZK.get(id), orbit: () => ({ ...orbit }), blast: () => blast && { ...blast }, bombNow: () => { blast = { at: null, i: tc, cen: bombCenter(lastQ) }; }, renderAt: c => { lastQ = evalQ(c, 1 / 60, true); engRender(E, lastQ, cv.width, cv.height, null); }, rateInfo: () => ({ rate, semis, pending: pendingRate && { ...pendingRate } }), pending: () => pendingSwitch && { key: pendingSwitch.key, tb: pendingSwitch.tb }, subjectsAt: () => subjectsAt(clockNow(), lastQ), JACK, useSong, songBufs, wp, evalQ, FUJI, CFG, STYLES,
+  get SONG() { return SG; }, get PLAN() { return PLAN; }, MOODS, MOTIFS, motifsOf, switchTo, shiftKey, fujiFit, gotoScene, blueprint: () => blueprint(clockNow()), zkRec: id => ZK.get(id), orbit: () => ({ ...orbit }), renderAt: c => { lastQ = evalQ(c, 1 / 60, true); engRender(E, lastQ, cv.width, cv.height, null); }, rateInfo: () => ({ rate, semis, pending: pendingRate && { ...pendingRate } }), pending: () => pendingSwitch && { key: pendingSwitch.key, tb: pendingSwitch.tb }, subjectsAt: () => subjectsAt(clockNow(), lastQ), JACK, useSong, songBufs, wp, evalQ, FUJI, CFG, STYLES,
   state: () => ({ playing, stopped, clock: clockNow(), zk: ZK.size, tc, aspect: curAspect, capLevel, scaleLv, gapEma, jsEma, ctx: actx && actx.state, cw: cv.width, ch: cv.height }),
   curves: () => ({ disp: Array.from(dispC), db: liveDb.slice() }),
   capture, zk: () => [...ZK.keys()], openZukan, openShot, lastQ: () => lastQ,

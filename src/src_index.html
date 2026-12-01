@@ -24,6 +24,12 @@
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #frame::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
   #frame.shutter::after { animation: shutter .38s ease-out; }
+  /* 動画の書き出し（?render=1）：絵を画面いっぱいに。ボタンや通知は出さない（図鑑・写真が吸いこまれる動き・タップは出す） */
+  body.render header, body.render #dock, body.render #toast, body.render #backBtn, body.render #startOverlay { visibility: hidden !important; }
+  body.render #frame { position: fixed; left: 0; top: 0; width: 100vw !important; height: 100vh !important; border-radius: 0; box-shadow: none; }
+  .tapFx { position: fixed; z-index: 100; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; pointer-events: none;
+           background: rgba(255,255,255,.28); border: 2px solid rgba(255,255,255,.92); box-shadow: 0 0 18px rgba(255,255,255,.45); animation: tapfx .6s ease-out forwards; }
+  @keyframes tapfx { 0% { transform: scale(.35); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.45); opacity: 0; } }
   @keyframes shutter { 0% { opacity: .75; } 100% { opacity: 0; } }
   .flyShot { position: fixed; z-index: 60; pointer-events: none; transform-origin: 50% 50%; box-shadow: 0 10px 40px rgba(0,0,0,.5); object-fit: cover; }
 
