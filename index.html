@@ -1425,10 +1425,13 @@ let songSrc = null, motifNodes = [];
 const songBufs = {}, songLoads = {};
 let liveDb = new Array(K).fill(-140);
 const FUJI_LEVEL = 0.55, CONS_HOLD = 0.32;
-function initAudio() {
+const RENDER = new URLSearchParams(location.search).has('render');   // 動画の書き出し用（1コマずつ進める）
+if (RENDER) { let z = 987654321; Math.random = () => { z = (z + 0x6D2B79F5) | 0; let t = Math.imul(z ^ (z >>> 15), 1 | z); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }   // 書き出しは毎回同じに
+let RW = 1920, RH = 1080;
+function initAudio(ctx) {
   const AC = window.AudioContext || window.webkitAudioContext;
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iPhoneのマナーモードでも鳴るように
-  actx = new AC();
+  try { if (!ctx && navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iPhoneのマナーモードでも鳴るように
+  actx = ctx || new AC();
   analyser = actx.createAnalyser();
   analyser.fftSize = CFG.fft; analyser.smoothingTimeConstant = CFG.smooth;
   analyser.minDecibels = -140; analyser.maxDecibels = 0;
@@ -1456,7 +1459,7 @@ function startAudio() {
   songSrc = actx.createBufferSource(); songSrc.buffer = buf;
   songSrc.loop = true; songSrc.loopStart = 0; songSrc.loopEnd = Math.min(DUR, buf.duration);
   songSrc.connect(analyser); songSrc.playbackRate.value = rate;
-  t0 = actx.currentTime + 0.06;
+  t0 = actx.currentTime + (RENDER ? 0 : 0.06);
   songSrc.start(t0, clockBase % DUR);
   motifDone.clear(); motifTick();
 }
@@ -2344,6 +2347,7 @@ function fit() {
   sizeCanvas();
 }
 function sizeCanvas() {
+  if (RENDER) { if (cv.width !== RW || cv.height !== RH) { cv.width = RW; cv.height = RH; return true; } return false; }
   const A = ASPECTS[curAspect], fw = parseFloat($('frame').style.width) || 300;
   const d = Math.min(devicePixelRatio || 1, 2) * SCALES[scaleLv], w = Math.max(64, Math.round(fw * d)), h = Math.round(w * A.h / A.w);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; return true; }
@@ -2396,12 +2400,12 @@ function shiftKey(d) {
 const SNAPS = [];
 function sceneTick(c) {
   const b = Math.floor(c / BAR); if (SNAPS.length && SNAPS[SNAPS.length - 1].bar === b) return;
-  SNAPS.push({ bar: b, clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, lay: layerAng.slice() }); if (SNAPS.length > 6) SNAPS.shift();
+  SNAPS.push({ bar: b, clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, off: { ...angOff }, lay: layerAng.slice() }); if (SNAPS.length > 6) SNAPS.shift();
 }
 const bpJSON = o => JSON.parse(JSON.stringify(o, (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : v instanceof Set ? [...v] : v));
 function blueprint(c, now) {
   const st = now ? null : [...SNAPS].reverse().find(q => q.clock <= c - BAR * 0.75 && q.song === SG.key && q.seed === SEED && q.semis === semis);   // 1小節ほど前から
-  const base = st || { clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, lay: layerAng.slice() };
+  const base = st || { clock: c, tc, song: SG.key, seed: SEED, semis, ang: { ...angFree }, off: { ...angOff }, lay: layerAng.slice() };
   const wps = []; for (let i = Math.max(0, base.tc - 1); i <= tc + 2; i++) wps.push([i, wp(i)]);
   try { return bpJSON({ v: 1, ...base, wps }); } catch (e) { return null; }
 }
@@ -2414,9 +2418,9 @@ async function gotoScene(bp, back) {
   orbit.arm = false; orbit.i = null; blast = null;
   if (bp.seed !== SEED) { SEED = bp.seed; FEATURE_SEQ = makeFeatureSeq(); for (const k in MOTIF_SEQ) delete MOTIF_SEQ[k]; }
   setSongVars(bp.song); document.body.dataset.song = bp.song;
-  WPS.clear(); for (const [i, W] of bp.wps) WPS.set(i, W);
+  WPS.clear(); for (const [i, W] of bp.wps) { const w = JSON.parse(JSON.stringify(W)); delete w.lockD; WPS.set(i, w); }   // まっすぐにそろえる処理は、もう一度やりなおす
   tc = bp.tc; clockBase = bp.clock; semis = bp.semis; rate = Math.pow(2, semis / 12); pendingRate = null;
-  Object.assign(angFree, bp.ang); (bp.lay || []).forEach((v, j) => { layerAng[j] = v; });
+  Object.assign(angFree, bp.ang); Object.assign(angOff, bp.off || {}); (bp.lay || []).forEach((v, j) => { layerAng[j] = v; });
   motifDone.clear(); SNAPS.length = 0; buildProg();
   play();
   document.body.classList.toggle('canBack', !!backBP);
@@ -2459,6 +2463,7 @@ function switchTick(c) {   // 小節の頭をこえたら、見た目の作り�
 const CAPS = [0, 1 / 31, 1 / 21];
 let lastRender = 0, capLevel = 0, gapEma = 1 / 60, adaptAt = 0, jsEma = 0;
 function frame(now) {
+  if (RENDER) return;   // 書き出しのときは、renderRun が1コマずつ進める
   requestAnimationFrame(frame);
   if (document.hidden || stopped || !E || !actx) return;
   if (!playing && document.body.classList.contains('paused')) { if (sizeCanvas() && lastQ) engRender(E, lastQ, cv.width, cv.height, null); return; }   // 一時停止中：その瞬間のまま止める
@@ -2490,9 +2495,9 @@ function frame(now) {
 // =====================================================
 function play() {
   stopped = false; document.body.classList.remove('intro', 'paused'); document.body.classList.add('playing'); $('pauseBtn').querySelector('b').textContent = '一時停止';
-  if (actx.state !== 'running') actx.resume().catch(() => {});   // iPhoneで画面を切りかえたあとなど
+  if (!RENDER && actx.state !== 'running') actx.resume().catch(() => {});   // iPhoneで画面を切りかえたあとなど
   startAudio(); playing = true; lastRender = 0; adaptAt = performance.now() / 1000;
-  requestAnimationFrame(fit);
+  if (!RENDER) requestAnimationFrame(fit);
 }
 $('startBtn').addEventListener('click', async () => {
   if (!E) return;
@@ -2791,14 +2796,75 @@ $('hGal').addEventListener('click', () => openGallery());
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2600); }
 
 // ---------- 起動 ----------
-initAudio();
+if (!RENDER) initAudio();
 if (!E) { $('loadMsg').innerHTML = 'このブラウザでは表示できません（WebGL2が必要です）。<br>新しいブラウザでお試しください'; $('loadMsg').classList.add('err'); }
-loadSong('fuji').then(() => { if (E) $('startBtn').disabled = false; $('loadMsg').textContent = ''; Object.keys(SONGS).forEach(k => loadSong(k).catch(() => {})); })   // ほかの曲も先に読み込んでおく（切りかえを待たせない）
+if (!RENDER) loadSong('fuji').then(() => { if (E) $('startBtn').disabled = false; $('loadMsg').textContent = ''; Object.keys(SONGS).forEach(k => loadSong(k).catch(() => {})); })   // ほかの曲も先に読み込んでおく（切りかえを待たせない）
   .catch(() => { $('loadMsg').textContent = '曲を読み込めませんでした。電波のよいところでページを読み込みなおしてください'; $('loadMsg').classList.add('err'); });
 loadSettings();
 zkLoad();
 fit();
 requestAnimationFrame(frame);
+
+// ---------- 動画の書き出し（?render=1）----------
+// OfflineAudioContext の中で曲を鳴らし、1コマごとに止めて（suspend）解析→描画→画素を送る。音も最後に書き出す
+async function renderRun(o) {
+  const sr = 48000, fps = o.fps || 60;
+  RW = o.w || 1920; RH = o.h || 1080; curAspect = 'wide'; sizeCanvas();
+  if (o.seed != null && o.seed !== SEED) { SEED = o.seed; FEATURE_SEQ = makeFeatureSeq(); for (const k in MOTIF_SEQ) delete MOTIF_SEQ[k]; }
+  initAudio(new OfflineAudioContext(2, Math.ceil(o.len * sr), sr));
+  for (const k of Object.keys(SONGS)) await loadSong(k);
+  useSong('fuji'); clockBase = 0; tc = 0; play();
+  const gl = cv.getContext('webgl2'), px = o.dry ? null : new Uint8Array(RW * RH * 4);
+  const log = [], acts = (o.script || []).map(a => ({ ...a })), qt = t => Math.round(t * sr / 128) * 128 / sr;
+  let n = 0, ai = 0, since = null, lastTc = -1, lastSong = '', endClock = null, holdFrom = null;
+  const oneFrame = async () => {
+    const c = clockNow();
+    switchTick(c); updateCurves(1 / fps, c); motifTick(); const Q = evalQ(c, 1 / fps, true); sceneTick(c); lastQ = Q;
+    const from = o.from || 0, to = o.to || 1e9;
+    if (!o.dry && n >= from - 20 && n < to) { engRender(E, Q, RW, RH, null); if (n >= from) { gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px); const r = await fetch('/frame?f=' + (o.name || 'video'), { method: 'POST', body: px }); if (!r.ok) throw new Error('post'); } }
+    else if (o.shots && o.shots.includes(n)) { const sp = new Uint8Array(RW * RH * 4); engRender(E, Q, RW, RH, null); gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, sp); await fetch('/shot?n=' + n, { method: 'POST', body: sp }); }
+    if (tc !== lastTc || SG.key !== lastSong) { const W = wp(tc); log.push({ n, t: +(n / fps).toFixed(3), c: +c.toFixed(3), song: SG.key, bar: +((c % DUR) / BAR).toFixed(2), tc, f: W.feature || '', st: W.fstep, mark: W.mark || '', ecl: !!W.eclipse, jack: W.jack || '', tp: W.v && W.v.tplain ? 1 : 0, run: W.run ? 1 : 0, rate: +rate.toFixed(4) }); lastTc = tc; lastSong = SG.key; }
+    if (o.probe && o.probe.includes(n)) log.push({ probe: n, c: +c.toFixed(3), tc, yaw: +Q.yaw.toFixed(3), roll: +Q.roll.toFixed(3), pitch: +Q.pitch.toFixed(3), spin: +(Q.spin || 0).toFixed(3), kap: +Q.kap.toFixed(3), zoom: +Q.zoom.toFixed(3), mirror: +(Q.mirror || 0).toFixed(2), lock: JSON.stringify(wp(tc).lock || {}), lockT: wp(tc).lockT, ang: JSON.stringify(angFree) });
+    // 台本：順番に1つずつ
+    const a = acts[ai];
+    if (a) {
+      const bar = (c % DUR) / BAR;
+      if (a.type === 'capture') {
+        const ok = (!a.song || SG.key === a.song) && (a.after == null || n / fps >= a.after) && (!a.want || subjectsAt(c, Q).includes(a.want));
+        if (ok) { if (holdFrom == null) holdFrom = n / fps; } else holdFrom = null;
+        if (ok && n / fps - holdFrom >= (a.hold || 0)) { const sids = subjectsAt(c, Q); capture(); log.push({ ev: 'capture', n, t: +(n / fps).toFixed(3), c: +c.toFixed(3), song: SG.key, want: a.want, sids }); ai++; holdFrom = null; }
+      } else if (a.type === 'goto') {
+        if ((!a.song || SG.key === a.song) && Math.floor(bar + 1e-6) === a.bar && (a.after == null || n / fps >= a.after)) {
+          const rec = ZK.get(a.id); if (!rec || !rec.bp) throw new Error('no bp ' + a.id);
+          gotoScene(rec.bp); endClock = (Math.floor(rec.bp.clock / DUR) + 1) * DUR;
+          log.push({ ev: 'goto', n, t: +(n / fps).toFixed(3), c: +c.toFixed(3), to: rec.bp.clock, endClock }); ai++;
+        }
+      }
+    }
+    n++;
+  };
+  await oneFrame();
+  const done = await new Promise((resolve, reject) => {
+    const step = () => { oneFrame().then(() => {
+      const fin = (endClock != null && clockNow() >= endClock - 1e-6) || n / fps >= o.len - 0.5 || (o.maxFrames && n >= o.maxFrames) || (o.to && n >= o.to);
+      if (fin) { log.push({ ev: 'end', n, t: +(n / fps).toFixed(3), c: +clockNow().toFixed(3) }); resolve(n); actx.resume(); }
+      else { actx.suspend(qt(n / fps)).then(step); actx.resume(); }
+    }).catch(reject); };
+    actx.suspend(qt(1 / fps)).then(step);
+    actx.startRendering().then(buf => { window.__renderBuf = buf; });
+  });
+  while (!window.__renderBuf) await new Promise(r => setTimeout(r, 50));
+  if (o.noAudio) { await fetch('/log?f=' + (o.name || 'video'), { method: 'POST', body: JSON.stringify(log) }); return { frames: done, log }; }
+  const buf = window.__renderBuf, len = Math.min(buf.length, Math.ceil(done / fps * sr) + 1), L = buf.getChannelData(0), R = buf.getChannelData(1);
+  const wav = new DataView(new ArrayBuffer(44 + len * 4)), ws = (o2, str) => { for (let i = 0; i < str.length; i++) wav.setUint8(o2 + i, str.charCodeAt(i)); };
+  ws(0, 'RIFF'); wav.setUint32(4, 36 + len * 4, true); ws(8, 'WAVE'); ws(12, 'fmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 2, true);
+  wav.setUint32(24, sr, true); wav.setUint32(28, sr * 4, true); wav.setUint16(32, 4, true); wav.setUint16(34, 16, true); ws(36, 'data'); wav.setUint32(40, len * 4, true);
+  for (let i = 0; i < len; i++) { wav.setInt16(44 + i * 4, Math.max(-1, Math.min(1, L[i])) * 32767, true); wav.setInt16(46 + i * 4, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+  if (!o.noAudio) await fetch('/audio', { method: 'POST', body: wav.buffer });
+  await fetch('/log?f=' + (o.name || 'video'), { method: 'POST', body: JSON.stringify(log) });
+  return { frames: done, log };
+}
+window.renderRun = renderRun;
 
 // テスト用
 window.__asg = {
