@@ -1,8 +1,8 @@
 // 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
 const REC = new URLSearchParams(location.search).has('rec');
-const REC_PLAN = [[0, 'intro'], [1.5, 'intro'], [3, 'intro'], [4, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [22, 'outro'], [23.5, 'outro'], [25, 'outro']];
-const REC_FP = { 4: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['hanabi', 1], 22: ['saturn', 0], 23.5: ['saturn', 1], 25: ['terrain', 0] };   // オーロラ → DNA、サビは花火、アウトロは土星 → 山脈を奥へ
-const REC_SHAPE = { 1.5: { kap: Math.PI, poly: 0 }, 3: { kap: Math.PI, poly: 1, sides: 6, polyRot: 0 }, 10: { kap: Math.PI, poly: 1, sides: 4, polyRot: Math.PI / 4 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円 → 六角形、Aメロ後半は四角形、ブレイクは三角形
+const REC_PLAN = [[0, 'intro'], [2.5, 'intro'], [4, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21.5, 'drop'], [23, 'outro'], [24, 'outro'], [24.75, 'outro'], [26.25, 'outro']];
+const REC_FP = { 4: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21.5: ['telescope', 1], 23: ['saturn', 0], 24: ['saturn', 1], 24.75: ['terrain', 0], 26.25: ['terrain', 1] };   // オーロラ → DNA、サビは花火 → 望遠鏡、アウトロは土星 → 山脈（全体を見せてから奥へ）
+const REC_SHAPE = { 2.5: { kap: Math.PI, poly: 0 }, 10: { kap: Math.PI, poly: 1, sides: 4, polyRot: Math.PI / 4 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円、Aメロ後半は四角形、ブレイクは三角形
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -181,7 +181,7 @@ function updateCurves(dt, c) {
   readCurve();
   let pk = 0; for (let k = 1; k < K; k++) if (liveDb[k] > liveDb[pk]) pk = k;
   const loud = clamp((liveDb[pk] + 95) / 25), tgt = toMountain(liveDb);
-  pianoTick(dt); fxTick(dt, tgt);
+  pianoTick(dt);
   const a = 1 - Math.pow(loud < 0.5 ? 0.88 : 1 - CFG.lerp, dt * 60);   // 時間でそろえた追従（無音になったときは形を残したままゆっくり消える）
   for (let k = 0; k < K; k++) dispC[k] += (tgt[k] * loud - dispC[k]) * a;
   derived(dt, c);
@@ -208,25 +208,18 @@ function pianoTick(dt) {
     pianoP[s] += (tgt - pianoP[s]) * (tgt > pianoP[s] ? att : rel);
   }
 }
-// FX：48本のローソク足。帯ごとの音が、さっきより大きくなれば上がり（緑）、小さくなれば下がる（赤）。始値は1本前の終値につながるので、続けて上がると暴騰、続けて下がると暴落
-const FX_N = 48, fxArr = new Float32Array(FX_N * 4), fxSlow = new Float32Array(FX_N), fxVar = new Float32Array(FX_N).fill(0.01), fxPath = new Float32Array(FX_N + 1);
-let fxC = 0, fxS = 1, fxInit = false;
-function fxTick(dt, cur) {
-  const per = Math.floor(K * 0.8 / FX_N), a = 1 - Math.exp(-dt / 0.22), b = 1 - Math.exp(-dt / 0.7), lv = new Float32Array(FX_N);
-  for (let j = 0; j < FX_N; j++) { let m = 0; for (let k = j * per; k < (j + 1) * per; k++) m += cur[k]; lv[j] = m / per; }
-  if (!fxInit) { fxSlow.set(lv); fxInit = true; }
-  let P = 0, lo = 0, hi = 0;
-  const g = 1 - Math.exp(-dt / 1.2);
-  for (let j = 0; j < FX_N; j++) {   // 帯ごとのふだんの動きの大きさで割る（高い音の帯も、低い音の帯と同じくらい動く）
-    const d = lv[j] - fxSlow[j]; fxSlow[j] += d * a; fxVar[j] += (Math.abs(d) - fxVar[j]) * g; fxPath[j + 1] = d / (fxVar[j] + 0.004); }
-  let mean = 0; for (let j = 1; j <= FX_N; j++) mean += fxPath[j]; mean /= FX_N;
-  for (let j = 1; j <= FX_N; j++) { P += (fxPath[j] - 0.45 * mean) * 0.05; fxPath[j] = P; lo = Math.min(lo, P); hi = Math.max(hi, P); }   // 全体がそろって動くぶんを少し引いて、上がりも下がりも出るように
-  fxC += ((lo + hi) / 2 - fxC) * b; fxS += (Math.max(0.3, hi - lo) - fxS) * b;   // 画面に収まるように、ゆっくり追いかける（急な動きは、いったんはみ出しそうになる）
-  const k = 1.3 / fxS, cl = v => Math.max(-1.05, Math.min(1.05, v));
+// FX：48本のローソク足。足の位置と向き（上がる・下がる）はその回で決まっていて動かない。足は、その高さの音の大きさのぶんだけのびる
+const FX_N = 48; let fxArr = null, fxSeedNow = null;
+function fxPathFor(seed) {
+  const r = mulberry(seed), out = new Float32Array(FX_N * 2), ys = []; let y = 0, trend = r() < 0.5 ? 1 : -1, lo = 0, hi = 0;
   for (let j = 0; j < FX_N; j++) {
-    const o = cl((fxPath[j] - fxC) * k), c = cl((fxPath[j + 1] - fxC) * k), w = 0.015 + Math.abs(c - o) * 0.35;
-    fxArr[j * 4] = o; fxArr[j * 4 + 1] = c; fxArr[j * 4 + 2] = Math.max(o, c) + w + 0.06 * lv[j]; fxArr[j * 4 + 3] = Math.min(o, c) - w - 0.05 * fxSlow[j];
+    if (r() < 0.16) trend = -trend;   // 流れが変わる（暴騰から暴落へ）
+    const d = r() < 0.8 ? trend : -trend, step = (0.45 + r() * 0.9) * (r() < 0.12 ? 2.4 : 1);   // ときどき大きく動く
+    ys.push([y, d]); y += d * step; lo = Math.min(lo, y); hi = Math.max(hi, y);
   }
+  const k = 1.25 / Math.max(1, hi - lo), c = (lo + hi) / 2;
+  ys.forEach(([y0, d], j) => { out[j * 2] = (y0 - c) * k; out[j * 2 + 1] = d; });
+  return out;
 }
 let zeroRow = false;
 function derived(dt, c) {
@@ -473,6 +466,7 @@ const FEATURES = {
   telescope: [(W, r) => {   // 望遠鏡（円柱の10%）：まず引きで、先の細い筒（円すいを切った形）を見せる
     CYL(W, r); Object.assign(W.v, { sphF: 1.5, sphTurns: 10 + r() * 4, pitch: 0.12 + r() * 0.12, zoom: 0.78, yawAmp: 0.35, yawSpd: 0.25, camLive: 0.5, spinSpd: sgn(r) * 0.25 });
     W.lock = { roll: 0 }; W.lockTall = null;
+    if (!(W.L[0].a > 0.5)) W.L[0] = { ...W.L[0], a: 1, sc: 1 };   // 花火のすぐあと（形が消えている）でも、筒が見えるように
     W.L[2] = { ...W.L[2], a: 0, ...L0, k: 8, kw: 1, kp1: 0.4, kp2: 0.78, n: 150 };
   }, (W, r) => {   // 一気に中をのぞきこむと、奥に五角形から内向きの棒でできた星が現れる
     Object.assign(W.v, { pitch: -1.4, yawAmp: 0, yawSpd: 0, zoom: 1, fov: 54, camLive: 0.15, spinSpd: W.v.spinSpd * 0.4, fitK: 1, fitW: 0.62, fitH: 0.62, fitCy: 0.1 });
@@ -512,7 +506,12 @@ const FEATURES = {
       fov: 34 + r() * 8, mirror: 0, dual: 0, echo: 0, yawAmp: 0.25, yawSpd: 0.25, rollSpd: 0, spinSpd: 0, camLive: 0.5 });
     if (r() < 0.6) Object.assign(v, STYLES.line); else Object.assign(v, STYLES[pick(r, ['thin', 'dot', 'bar'])]);
     W.lock = { roll: 0, yaw: 0, spin: 0 }; W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; });
-    if (FORCE_RUN || REC || r() < 0.5) { W.run = true; W.runD = 0.82 * 44 * v.trailDz; Object.assign(v, { pitch: 0.1 + r() * 0.08, zoom: 1.5, fov: 50, yawAmp: 0.05, yawSpd: 0, camLive: 0.25 }); }   // 低く構えて、奥へ
+    v.runNx = FORCE_RUN || REC || r() < 0.5 ? 1 : 0;   // 半分の回は、まず全体を見せてから、次の段で奥へ駆け抜ける
+    if (v.runNx) Object.assign(v, { pitch: 0.6, zoom: 0.6, tz: -0.45 * 44 * v.trailDz, yawAmp: 0.15 });   // 駆け抜ける回は、引いて上から、奥のはしまで全体を見せる
+  }, (W, r) => {
+    const v = W.v;
+    if (v.runNx) { W.run = true; W.runD = 0.82 * 44 * v.trailDz; Object.assign(v, { pitch: 0.1 + r() * 0.08, zoom: 1.5, fov: 50, yawAmp: 0.05, yawSpd: 0, camLive: 0.25, tz: 0 }); }   // 低く構えて、奥へ
+    else Object.assign(v, { pitch: Math.max(0.3, v.pitch - 0.15 - r() * 0.15), zoom: v.zoom * (1.08 + r() * 0.12) });   // 少し低く、少し寄る
   }],
   grid: [(W, r) => {   // グリッド：山脈を90度まわして、もう1つの山脈と重ねた正方形
     const v = W.v, N = 30, p = pick(r, [0, 1, 4, 5, 6, 8]);
@@ -798,12 +797,12 @@ function wp(i) {
         W.lock = { roll: 0, spin: 0 };
         stagger(W, P, ['shape', 'layers', 'style', 'color', 'cam'], r, 0.35);
       } else if (fx) {
-        W.fx = true; W.fxV = { ...P.v }; W.fxL = P.L.map(l => ({ ...l }));
+        W.fx = true; W.fxSeed = Math.floor(r() * 1e9); W.fxV = { ...P.v }; W.fxL = P.L.map(l => ({ ...l }));
         Object.assign(W.v, { kap: 0, poly: 0, sph: 0, coilR: 0, radial: 0, trail: 0, fly: 0, mirror: 0, dual: 0, echo: 0, twist: 0, twSpd: 0, spinSpd: 0, rollSpd: 0, layerDepth: 0,
           cpW: 0, bar: 1, base: 0, width: 1, smooth: 0, segA: 0, round: 0, cap: 0, peak: 0, tip: 0, spine: 0, fill: 1, beam: 0, taper: 0, thick: 0, glow: 0.55, scan: 0, grain: 0,
-          floor: 0, refl: 0, grid: 0, hzOff: 1, pitch: 0.04, fov: 34, zoom: 1, tx: 0, ty: 0, tz: 0, yawK: sgn(r) * (0.04 + r() * 0.08), rollK: 0, yawAmp: 0.1, yawSpd: 0.2, camLive: 0.35 });
-        const K0 = { ...L0, a: 1, h: 1, m: 4, k: 17, kw: 1, n: FX_N, bs: 1, us: 0, ox: 0, oy: 0, sc: 1, rot: 0, rs: 0, rw: 0, tp: 0, cr: 0, yr: 0 };
-        W.L = [{ ...K0, p: P_FXUP, kp1: 0, wd: 0.62 }, { ...K0, p: P_FXDN, kp1: 1, wd: 0.62 }, { ...K0, p: P_FXWK, kp1: 2, wd: 0.12 }];   // 上がった足・下がった足・ひげ
+          floor: 0, refl: 0, grid: 0, hzOff: 1, pitch: 0.04, fov: 34, zoom: 1, tx: 0, ty: 0, tz: 0, yawK: sgn(r) * (0.03 + r() * 0.05), rollK: 0, yawAmp: 0.06, yawSpd: 0.15, camLive: 0.2 });
+        const K0 = { ...L0, a: 1, h: 1, m: 0, k: 17, kw: 1, n: FX_N, bs: 0.06, us: 0, ox: 0, oy: 0, sc: 1, rot: 0, rs: 0, rw: 0, tp: 0, cr: 0, yr: 0 };
+        W.L = [{ ...K0, p: P_FXUP, kp1: 0, wd: 0.6 }, { ...K0, p: P_FXDN, kp1: 1, wd: 0.6 }, { ...K0, a: 0, p: P_FXWK, kp1: 2, wd: 0.12 }];   // 上がる足（緑）・下がる足（赤）
         W.bgKind = 'black'; W.bg = BGK.black(r);
         W.lock = { roll: 0, spin: 0 };
         stagger(W, P, ['shape', 'layers', 'style', 'color', 'cam'], r, 0.35);
@@ -918,6 +917,8 @@ function evalQ(c, dt, live) {
     }
     Q[k] = a;
   }
+  { const FW = B.fx ? B : tc > 0 && wp(tc - 1).fx ? wp(tc - 1) : null;   // FXのチャートの形（その回の種で決まる）
+    if (FW && FW.fxSeed !== fxSeedNow) { fxSeedNow = FW.fxSeed; fxArr = fxPathFor(FW.fxSeed); } }
   Q.bgc = S.bg; Q.piano = pianoP; Q.fx = fxArr;
   Q.L = S.L.map(l => ({ ...l, ra: MODE_ROW(l.mFrom, c), rb: MODE_ROW(l.m, c), rm: l.mx }));
   Q.L.forEach((l, j) => {   // レイヤーごとの回転（歯車・輪）。ゆっくり元にもどる
@@ -979,11 +980,25 @@ function featureW(t, name) {   // その時刻に、その特徴的なグラフ�
 const orbit = { arm: false, i: null, dir: 1 };
 function burstsAt(c) {
   const bursts = [], LIFE = 2.6, wide = curAspect === 'wide';
+  // はじめの1発：玉（うにのような球）が消えるのと同時に、まん中で咲く（玉と花火のあいだに何もない時間ができないように）
+  for (let i = tc; i >= Math.max(1, tc - 2); i--) {
+    const H = wp(i), A = wp(i - 1);
+    if (H.feature !== 'hanabi' || A.feature === 'hanabi' || !H.win.layers) continue;
+    const span = Math.max(1e-3, H.e - H.s), t0 = H.s + (H.win.layers[0] + 0.5 * (H.win.layers[1] - H.win.layers[0])) * span, age = c - t0;
+    if (age >= 0 && age <= LIFE) {
+      const r = mulberry(SEED + i * 31 + 7), pal = HANABI_C[Math.floor(r() * HANABI_C.length)], grow = 1 - Math.exp(-age / 0.09), s = 0.5 * (0.35 + 0.65 * grow) * (1 + 0.12 * age);
+      const a = age < 1.0 ? 1 : Math.exp(-(age - 1.0) / 0.5), hot = Math.max(0, 1 - age / 0.3);
+      bursts.push({ x: 0, y: -0.06 * age * age, z: 0, s, a, age, row: rowAt(c), c0: mixC3(rgb(pal[0]), [1, 1, 1], hot * 0.5), c1: mixC3(rgb(pal[1]), [1, 1, 1], hot * 0.7), seg: 0, n: 160, w: 0.24, len: 1.8 });
+    }
+    break;
+  }
   for (let b = Math.floor((c - LIFE) / BEAT); b <= Math.floor(c / BEAT); b++) {
-    const r = mulberry(SEED + b * 977 + 13), nb = b % 4 === 0 ? 2 : r() < 0.7 ? 1 : 0;
+    const r = mulberry(SEED + b * 977 + 13), nb = b % 4 === 0 ? (r() < 0.3 ? 2 : 1) : r() < 0.5 ? 1 : 0;   // まばらに
     for (let q = 0; q < nb; q++) {
       const tq = b * BEAT + q * 0.13 + r() * 0.04;
-      const x = (r() * 2 - 1) * (wide ? 1.15 : 0.5), y = wide ? -0.12 + r() * 0.82 : -0.3 + r() * 1.1, z = (r() - 0.5) * 0.9, sz = (0.26 + r() * 0.3) * (wide ? 1 : 1.15);
+      // 場所は、黄金比でずらして画面にまんべんなく散らす（続けて同じあたりに咲かない）
+      const gx = ((0.13 + b * 0.6180339887 + q * 0.5) % 1 + 1) % 1, gy = ((0.29 + b * 0.7548776662 + q * 0.37) % 1 + 1) % 1;
+      const x = ((gx * 2 - 1) * 0.92 + (r() - 0.5) * 0.1) * (wide ? 1.42 : 0.75), y = wide ? -0.42 + (gy * 0.9 + r() * 0.1) * 1.3 : -0.62 + (gy * 0.9 + r() * 0.1) * 1.7, z = (r() - 0.5) * 0.9, sz = (0.26 + r() * 0.3) * (wide ? 1 : 1.15);   // 画面の上から下まで広く
       const pal = HANABI_C[Math.floor(r() * HANABI_C.length)], seg = r() < 0.5 ? 1 : 0, n = 110 + Math.floor(r() * 60), w = 0.2 + r() * 0.16, len = 1.5 + r() * 0.5, lag = r() * 0.22, mode = r();
       const age = c - tq;
       if (age < 0 || age > LIFE || featureW(tq, 'hanabi') < 0.5) continue;

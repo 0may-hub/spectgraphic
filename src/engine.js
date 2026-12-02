@@ -75,7 +75,7 @@ void main() {
 precision highp float;
 precision highp int;
 in float vU; in float vY; in vec3 vW;
-uniform float uN, uSm, uH, uDual, uW, uSegA, uSegP, uSegF, uRound, uCap, uPeak, uTip, uFill, uLen, uPx, uSpine, uShift, uBeam, uShade;
+uniform float uN, uSm, uH, uDual, uW, uSegA, uSegP, uSegF, uRound, uCap, uPeak, uTip, uFill, uLen, uPx, uSpine, uShift, uBeam, uShade, uXA;
 uniform vec3 uC0, uC1, uCapC, uPeakC;
 uniform float uA, uFlat, uRefl, uFloorY, uRLen, uRipK, uTaper, uBase, uOcc, uOccR;
 uniform vec3 uOccC, uEye;
@@ -103,7 +103,7 @@ void main() {
   float r = uRound * uSegA * min(.5 * bw * wE, hy);
   vec2 q = vec2(full ? -1e3 : abs(xb) - hx + r, uSegA < .001 ? -1e3 : abs(ly) - hy + r);
   float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r;
-  float body = clamp(-d / max(fx, fy) + .5, 0., 1.);
+  float body = clamp(-d / (uXA > .5 ? fx : max(fx, fy)) + .5, 0., 1.);   // FX：足のあいだの細い三角形が、たての長さのにじみで光らないように
   body *= mix(1., step((ci + .5) * segP + hy, top + fy), uSegA);
   float under = clamp((top - ay) / fy + .5, 0., 1.);
   body *= under * step(.002, v + uBase);
@@ -536,13 +536,12 @@ function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さ
     const p = pr ? pr[Math.max(0, Math.min(pr.length - 1, semi))] || 0 : 0, th = 0.15 * p, cs = Math.cos(th), sn = Math.sin(th);
     if (part === 2) { o[0] = x; o[1] = y0 - len * sn; o[2] = z0 + len * cs; o[3] = 0; o[4] = -cs; o[5] = -sn; o[6] = 0.055 / den; }
     else { o[0] = x; o[1] = y0; o[2] = z0; o[3] = 0; o[4] = -sn; o[5] = cs; o[6] = show * len / den; }
-  } else if (k === 17) {   // FX：ローソク足。上がった足（kp1=0・緑）・下がった足（1・赤）・ひげ（2）。値はアプリが毎コマ計算（Q.fx：始値・終値・高値・安値）
+  } else if (k === 17) {   // FX：ローソク足。上がる足（kp1=0・緑）・下がる足（1・赤）。位置と向きは決まっていて（Q.fx：始値・向き）、足は音の大きさのぶんのびる
     const NC = 48, j = Math.min(NC - 1, Math.floor(u * NC)), f = Q.fx, part = LL.kp1 || 0, x = -1.15 + 2.3 * u;
-    const den = Math.max(1e-3, ((Q.base || 0) + (LL.bs || 0)) * HW * (Q.bar || 1) * (LL.h || 1));
-    const op = f ? f[j * 4] : 0, cl = f ? f[j * 4 + 1] : 0, hi = f ? f[j * 4 + 2] : 0.02, lo = f ? f[j * 4 + 3] : -0.02;
-    o[0] = x; o[2] = 0; o[3] = 0; o[5] = 0;
-    if (part === 2) { o[1] = lo; o[4] = 1; o[6] = Math.max(0.004, hi - lo) / den; }
-    else { const up = cl >= op, show = (part === 0) === up ? 1 : 0; o[1] = op; o[4] = up ? 1 : -1; o[6] = show * Math.max(0.006, Math.abs(cl - op)) / den; }
+    // 足のさかいめの点は、1本前の足の位置で長さ0にする（足と足のあいだに細い線が出ないように）
+    const first = j > 0 && Math.round(u * (SAMP - 1)) % ((SAMP - 1) / NC) === 0;
+    const op = f ? f[(first ? j - 1 : j) * 2] : 0, dir = f ? f[j * 2 + 1] : 1, show = part === 2 || first ? 0 : (part === 0) === (dir > 0) ? 1 : 0;
+    o[0] = x; o[1] = op; o[2] = 0; o[3] = 0; o[4] = dir > 0 ? 1 : -1; o[5] = 0; o[6] = show * 0.16 / (HW * (Q.bar || 1) * (LL.h || 1));
   } else if (k === 14) {   // 桜：5まいの花びら（先に小さな切れこみ）から外向きの棒
     const R = LL.kp2 || 0.5, th = TAU_E * u + lr, rr = th => { const sv = Math.abs(Math.sin(2.5 * th)), fr = (2.5 * th / Math.PI) % 1, nt = Math.exp(-(((fr - 0.5) / 0.045) ** 2));
       return R * (0.42 + 0.58 * Math.pow(sv, 0.55) - 0.16 * nt); };
@@ -660,7 +659,7 @@ function camOf(Q, shapes, asp) {
   shapes.forEach((sh, j) => {
     const L = Q.L[j], wgt = j === 0 ? 1 : smooth01(0.05, 0.7, L.a);
     let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9, bz0 = 1e9, bz1 = -1e9, qx0 = 1e9, qx1 = -1e9, qy0 = 1e9, qy1 = -1e9;
-    const P = sh.P, N = sh.N, hm = (L.k === 16 || L.k === 17) && L.kw > 0.5 ? HW * Q.bar * L.h * (L.sc ?? 1) * ((Q.base || 0) + (L.bs || 0))   // ピアノの鍵：長さは音で変わらない
+    const P = sh.P, N = sh.N, hm = L.k === 16 && L.kw > 0.5 ? HW * Q.bar * L.h * (L.sc ?? 1) * ((Q.base || 0) + (L.bs || 0))   // ピアノの鍵：長さは音で変わらない
       : HW * Q.bar * Math.max(L.h, Q.hMax * (j ? 0 : 1)) * (L.sc ?? 1) * (1 + (Q.base || 0) + (L.bs || 0));
     for (let i = 0; i < SAMP; i += 4) {
       const o = i * 6;
@@ -801,7 +800,7 @@ function engRender(E, Q, W, H, target) {
     gl.uniform1f(U.uN, L.n > 0 ? L.n : Q.count); gl.uniform1f(U.uOcc, o.refl ? 0 : occ[j]); gl.uniform3fv(U.uOccC, occC); gl.uniform1f(U.uOccR, occR);
     gl.uniform1i(U.uRA, o.ra ?? L.ra); gl.uniform1i(U.uRB, o.rb ?? L.rb); gl.uniform1f(U.uRM, o.rm ?? L.rm); gl.uniform1f(U.uShift, L.us || 0); gl.uniform1f(U.uShade, o.shade ?? 1);
     gl.uniform1f(U.uH, HW * Q.bar * L.h * (L.sc ?? 1) * (o.hm || 1)); gl.uniform1f(U.uEnv, o.env || 1); gl.uniform1f(U.uPad, HW * 0.06);
-    gl.uniform1f(U.uLen, sh.len); gl.uniform3fv(U.uOff, o.off || [0, 0, 0]); gl.uniform1f(U.uW, Q.width * (L.wd || 1));
+    gl.uniform1f(U.uLen, sh.len); gl.uniform3fv(U.uOff, o.off || [0, 0, 0]); gl.uniform1f(U.uW, Q.width * (L.wd || 1)); gl.uniform1f(U.uXA, L.k === 17 ? 1 : 0);
     const c0 = o.c0 || (o.swap ? mixC3(L.c1, L.c0, 0.35) : L.c0), c1 = o.c1 || (o.swap ? mixC3(L.c0, L.c1, 0.35) : L.c1);   // 分裂したものは色を少し入れかえる（合体のときは、それぞれの色）
     gl.uniform1f(U.uTaper, clamp((Q.taper || 0) + (L.tp || 0))); gl.uniform1f(U.uBase, (Q.base || 0) + (L.bs || 0));
     gl.uniform3fv(U.uC0, c0); gl.uniform3fv(U.uC1, c1); gl.uniform3fv(U.uCapC, capC);
@@ -842,7 +841,7 @@ function engRender(E, Q, W, H, target) {
   }
   // 花火：咲いた瞬間の音の形が、広がって、落ちながら消えていく
   if (Q.bursts && Q.bursts.length) {
-    gl.uniform1f(U.uMir, 1); gl.uniform1f(U.uSm, 0); gl.uniform1f(U.uTip, 0); gl.uniform1f(U.uFill, 1); gl.uniform1f(U.uSpine, 0); gl.uniform1f(U.uBeam, 0); gl.uniform1f(U.uDual, 0);
+    gl.uniform1f(U.uMir, 1); gl.uniform1f(U.uSm, 0); gl.uniform1f(U.uTip, 0); gl.uniform1f(U.uFill, 1); gl.uniform1f(U.uSpine, 0); gl.uniform1f(U.uBeam, 0); gl.uniform1f(U.uDual, 0); gl.uniform1f(U.uXA, 0);
     gl.uniform1f(U.uSegP, 2.4); gl.uniform1f(U.uSegF, 0.45); gl.uniform1f(U.uTaper, 0); gl.uniform1f(U.uBase, 0); gl.uniform1f(U.uOcc, 0);
     const sh = shapes[0], l0 = Q.L[0].sc || 1;
     for (const b of Q.bursts) {
