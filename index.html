@@ -24,6 +24,17 @@
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #frame::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
   #frame.shutter::after { animation: shutter .38s ease-out; }
+  /* 収録用（?rec=1）：16:9の枠を画面いっぱいに。ボタン・タイトル・通知・カーソルは出さない。枠の外に細い白線 */
+  body.rec { background: #000; cursor: none; }
+  body.rec header, body.rec #dock, body.rec #toast, body.rec #backBtn, body.rec #startOverlay, body.rec #zukan { display: none !important; }
+  body.rec #frame { border-radius: 0; box-shadow: none; outline: 1px solid rgba(255,255,255,.3); outline-offset: 3px; }
+  #recBlack { position: absolute; inset: 0; background: #000; pointer-events: none; z-index: 5; }
+  #recMsg { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 8%;
+            color: rgba(255,255,255,.78); font: 500 16px/1.7 system-ui, sans-serif; text-align: center; pointer-events: none; }
+  #recMsg[hidden] { display: none; }
+  #recMsg small { color: rgba(255,255,255,.45); font-size: 12px; font-weight: 400; }
+  #recInfo { position: fixed; left: 0; right: 0; bottom: 4px; text-align: center; color: rgba(255,255,255,.32); font: 11px/1.4 system-ui, sans-serif; pointer-events: none; }
+  #recInfo[hidden] { display: none; }
   /* 動画の書き出し（?render=1）：絵を画面いっぱいに。ボタンや通知は出さない（図鑑・写真が吸いこまれる動き・タップは出す） */
   body.render header, body.render #dock, body.render #toast, body.render #backBtn, body.render #startOverlay { visibility: hidden !important; }
   body.render #frame { position: fixed; left: 0; top: 0; width: 100vw !important; height: 100vh !important; border-radius: 0; box-shadow: none; }
@@ -887,6 +898,18 @@ function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さ
     const len = handle ? Rr * 0.3 : Rr * 0.93 - r0, dx = Math.sin(a), dy = Math.cos(a);
     o[0] = cx + dx * r0; o[1] = cy0 + dy * r0; o[2] = 0.004; o[3] = dx; o[4] = dy; o[5] = 0;
     o[6] = len / Math.max(1e-3, (0.5 + (Q.base || 0) + (LL.bs || 0)) * HW * (Q.bar || 1) * (LL.h || 1));
+  } else if (k === 16) {   // ピアノ：白鍵（kp1=0）・黒鍵（1）・白鍵の前の面（2）。鍵は奥のはしを軸に、鳴っている高さほど手前が沈む
+    const NW = 22, WS = [0, 2, 4, 5, 7, 9, 11], part = LL.kp1 || 0, pr = Q.piano, x = -1.1 + 2.2 * u;
+    const den = Math.max(1e-3, ((Q.base || 0) + (LL.bs || 0)) * HW * (Q.bar || 1) * (LL.h || 1));
+    let semi, len = 0.62, y0 = 0, z0 = -0.31, show = 1;
+    if (part === 1) {   // 黒鍵：白鍵のさかいめ（棒を半分ずらして置く）。E-F・B-C のさかいめには無い
+      const bi = Math.round(u * NW), wl = bi - 1, wm = ((wl % 7) + 7) % 7;
+      show = bi > 0 && bi < NW && wm !== 2 && wm !== 6 ? 1 : 0;
+      semi = 12 * Math.floor(wl / 7) + WS[wm] + 1; len = 0.38; y0 = 0.034;
+    } else { const w = Math.min(NW - 1, Math.floor(u * NW)); semi = 12 * Math.floor(w / 7) + WS[w % 7]; }
+    const p = pr ? pr[Math.max(0, Math.min(pr.length - 1, semi))] || 0 : 0, th = 0.15 * p, cs = Math.cos(th), sn = Math.sin(th);
+    if (part === 2) { o[0] = x; o[1] = y0 - len * sn; o[2] = z0 + len * cs; o[3] = 0; o[4] = -cs; o[5] = -sn; o[6] = 0.055 / den; }
+    else { o[0] = x; o[1] = y0; o[2] = z0; o[3] = 0; o[4] = -sn; o[5] = cs; o[6] = show * len / den; }
   } else if (k === 14) {   // 桜：5まいの花びら（先に小さな切れこみ）から外向きの棒
     const R = LL.kp2 || 0.5, th = TAU_E * u + lr, rr = th => { const sv = Math.abs(Math.sin(2.5 * th)), fr = (2.5 * th / Math.PI) % 1, nt = Math.exp(-(((fr - 0.5) / 0.045) ** 2));
       return R * (0.42 + 0.58 * Math.pow(sv, 0.55) - 0.16 * nt); };
@@ -1004,7 +1027,8 @@ function camOf(Q, shapes, asp) {
   shapes.forEach((sh, j) => {
     const L = Q.L[j], wgt = j === 0 ? 1 : smooth01(0.05, 0.7, L.a);
     let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9, bz0 = 1e9, bz1 = -1e9, qx0 = 1e9, qx1 = -1e9, qy0 = 1e9, qy1 = -1e9;
-    const P = sh.P, N = sh.N, hm = HW * Q.bar * Math.max(L.h, Q.hMax * (j ? 0 : 1)) * (L.sc ?? 1) * (1 + (Q.base || 0) + (L.bs || 0));
+    const P = sh.P, N = sh.N, hm = L.k === 16 && L.kw > 0.5 ? HW * Q.bar * L.h * (L.sc ?? 1) * ((Q.base || 0) + (L.bs || 0))   // ピアノの鍵：長さは音で変わらない
+      : HW * Q.bar * Math.max(L.h, Q.hMax * (j ? 0 : 1)) * (L.sc ?? 1) * (1 + (Q.base || 0) + (L.bs || 0));
     for (let i = 0; i < SAMP; i += 4) {
       const o = i * 6;
       for (const k of [0, 1]) {
@@ -1365,6 +1389,12 @@ function readCurve() {
   }
 }
 
+// 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
+const REC = new URLSearchParams(location.search).has('rec');
+const REC_PLAN = [[0, 'intro'], [1.5, 'intro'], [3, 'intro'], [4, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [22, 'outro'], [24, 'outro']];
+const REC_FP = { 4: ['tornado', 0], 6: ['tornado', 1], 8: ['dna', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['hanabi', 1], 22: ['aurora', 0], 24: ['terrain', 0] };   // 竜巻 → DNA、サビは花火、アウトロはオーロラ → 山脈を奥へ
+const REC_SHAPE = { 1.5: { kap: Math.PI, poly: 0 }, 3: { kap: Math.PI, poly: 1, sides: 6, polyRot: 0 }, 10: { kap: Math.PI, poly: 1, sides: 4, polyRot: Math.PI / 4 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円 → 六角形、Aメロ後半は四角形、ブレイクは三角形
+const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
 // =====================================================
@@ -1414,6 +1444,7 @@ const SONGS = {
       outro: { bgs: { warm: 2, paper: 2 } },
     } },
 };
+if (REC) Object.assign(SONGS.fuji, { PLAN: REC_PLAN, slots: [] });
 let SG = SONGS.fuji, BEAT = 0, BAR = 0, DUR = 0, PLAN = SG.PLAN, T = null;
 // 曲を切りかえるきっかけ：その形をキャプチャーすると、次の曲へ（次の小節の頭で、同じ位置へ）
 const TRIGGERS = { fuji: { fuji_hidden: 'wa' }, wa: { 'wa:kamon': 'hoshi' }, hoshi: { 'cons:sankaku': 'fuji' } };   // 一方通行：富士山 → 和 → 星座 → 富士山
@@ -1432,7 +1463,9 @@ const songBufs = {}, songLoads = {};
 let liveDb = new Array(K).fill(-140);
 const FUJI_LEVEL = 0.55, CONS_HOLD = 0.32;
 const RENDER = new URLSearchParams(location.search).has('render');   // 動画の書き出し用（1コマずつ進める）
-if (RENDER) { let z = 987654321; Math.random = () => { z = (z + 0x6D2B79F5) | 0; let t = Math.imul(z ^ (z >>> 15), 1 | z); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }   // 書き出しは毎回同じに
+const RECUI = REC && !RENDER;
+if (REC) ASPECTS.wide = { w: 1920, h: 1080 };
+if (RENDER || REC) { let z = 987654321; Math.random = () => { z = (z + 0x6D2B79F5) | 0; let t = Math.imul(z ^ (z >>> 15), 1 | z); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }   // 書き出しは毎回同じに
 let RW = 1920, RH = 1080;
 function initAudio(ctx) {
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -1539,6 +1572,7 @@ function updateCurves(dt, c) {
   readCurve();
   let pk = 0; for (let k = 1; k < K; k++) if (liveDb[k] > liveDb[pk]) pk = k;
   const loud = clamp((liveDb[pk] + 95) / 25), tgt = toMountain(liveDb);
+  pianoTick(dt);
   const a = 1 - Math.pow(loud < 0.5 ? 0.88 : 1 - CFG.lerp, dt * 60);   // 時間でそろえた追従（無音になったときは形を残したままゆっくり消える）
   for (let k = 0; k < K; k++) dispC[k] += (tgt[k] * loud - dispC[k]) * a;
   derived(dt, c);
@@ -1551,7 +1585,23 @@ function idleCurves(t, dt) {   // はじめる前：ゆっくり息をする低�
   }
   derived(dt, t);
 }
+// ピアノ：C3〜C6の3オクターブ（37鍵）。鳴っている高さの鍵（となりより大きい山）が沈む
+const PIANO_N = 37, PIANO_F0 = 130.81, pianoP = new Float32Array(PIANO_N);
+const PIANO_BINS = Array.from({ length: PIANO_N }, (_, s) => { const f = PIANO_F0 * Math.pow(2, s / 12), lo = f * Math.pow(2, -1 / 24), hi = f * Math.pow(2, 1 / 24), ks = [];
+  for (let k = 0; k < K; k++) if (KF[k] >= lo && KF[k] < hi) ks.push(k);
+  if (!ks.length) { let b = 0; for (let k = 1; k < K; k++) if (Math.abs(KF[k] - f) < Math.abs(KF[b] - f)) b = k; ks.push(b); } return ks; });
+function pianoTick(dt) {
+  const lv = PIANO_BINS.map(ks => { let m = -200; for (const k of ks) if (liveDb[k] > m) m = liveDb[k]; return m; }), mx = Math.max(...lv);
+  const att = 1 - Math.exp(-dt / 0.03), rel = 1 - Math.exp(-dt / 0.18);
+  for (let s = 0; s < PIANO_N; s++) {
+    const peak = lv[s] >= (s > 0 ? lv[s - 1] : -200) && lv[s] >= (s < PIANO_N - 1 ? lv[s + 1] : -200);
+    const tgt = peak && mx > -78 ? clamp((lv[s] - (mx - 18)) / 12) : 0;
+    pianoP[s] += (tgt - pianoP[s]) * (tgt > pianoP[s] ? att : rel);
+  }
+}
+let zeroRow = false;
 function derived(dt, c) {
+  if (E && !zeroRow) { engCurves(E, [[3, new Float32Array(K)]]); zeroRow = true; }
   const as = 1 - Math.exp(-dt / 0.45), dec = 0.55 * dt;
   for (let k = 0; k < K; k++) { slowC[k] += (dispC[k] - slowC[k]) * as; holdC[k] = Math.max(dispC[k], holdC[k] - dec); }
   const r = histN % HIST; histN++; histT[r] = c;
@@ -1562,7 +1612,7 @@ function rowAt(t) {   // その時刻にいちばん近い過去の行
   for (let k = 0; k < n; k++) { const r = (histN - 1 - k) % HIST; if (histT[r] <= t) return 4 + r; }
   return n ? 4 + (histN - n) % HIST : 0;
 }
-const MODE_ROW = (m, c) => m === 3 ? rowAt(c - 0.35) : m;   // 0:いま 1:ゆっくり 2:ピーク 3:少し前
+const MODE_ROW = (m, c) => m === 3 ? rowAt(c - 0.35) : m === 4 ? 3 : m;   // 0:いま 1:ゆっくり 2:ピーク 3:少し前 4:音で長さが変わらない（ピアノの鍵）
 const TRAIL_DT = 0.085;
 
 // =====================================================
@@ -1633,11 +1683,12 @@ const P_BOMB = PALS.push({ n: '爆弾', c: ['#3a4152', '#dfe6f7'] }) - 1, P_BOMB
   P_STORM = PALS.push({ n: '嵐', c: ['#3e4a5c', '#dfe8f4'] }) - 1, P_BLOOD = PALS.push({ n: '赤い月', c: ['#5a0d0a', '#ff6a3d'] }) - 1, P_MOON = PALS.push({ n: '満月', c: ['#c8b27a', '#fff6d8'] }) - 1;
 const P_HONE = PALS.push({ n: '扇の骨', c: ['#6b3f1d', '#d8a764'] }) - 1;
 const P_SAKURA = PALS.push({ n: '桜', c: ['#ff8fb8', '#fff0f5'] }) - 1, P_SAKURA2 = PALS.push({ n: '八重桜', c: ['#e0457b', '#ffc2d6'] }) - 1, P_SENSU = PALS.push({ n: '扇', c: ['#c4161c', '#ffd36b'] }) - 1;
+const P_KEYW = PALS.push({ n: '白鍵', c: ['#bdb7a9', '#fbf8f0'] }) - 1, P_KEYB = PALS.push({ n: '黒鍵', c: ['#050507', '#34343e'] }) - 1, P_KEYF = PALS.push({ n: '鍵の前', c: ['#8f897c', '#d6d0c2'] }) - 1;
 const FLAVORS = { vanilla: PALS.push({ n: 'バニラ', c: ['#efdfbd', '#fffaf0'] }) - 1, choco: PALS.push({ n: 'チョコ', c: ['#4a2618', '#a8714f'] }) - 1,
   strawberry: PALS.push({ n: 'いちご', c: ['#ff6f9f', '#ffd3e2'] }) - 1, matcha: PALS.push({ n: '抹茶', c: ['#4f7f2e', '#bfe08e'] }) - 1 };
 const ALLP = PALS.slice(0, 12).map((_, k) => k);
 
-let SEED = +(new URLSearchParams(location.search).get('seed') || 0) || (Math.random() * 2 ** 31) | 0;   // 図鑑から「その場面へ」もどるときは、撮ったときの種に
+let SEED = +(new URLSearchParams(location.search).get('seed') || 0) || (REC ? REC_SEED : (Math.random() * 2 ** 31) | 0);   // 図鑑から「その場面へ」もどるときは、撮ったときの種に
 // ---------- 雰囲気（パートごと）。ここにあるのは「基本の変化」だけ。特徴的なグラフィックは FEATURES から順番に出る ----------
 const BASIC = { bend: 2, poly: 1.4, flip: 1.1, roll: 1, zoom: 1.4, orbit: 1.2, tilt: 1, spin: 0.8, style: 1.5, count: 0.9, color: 1.1, bg: 0.7, layers: 0.9, fx: 1.1, mirror: 0.5, dual: 0.5 };
 const MOODS = {
@@ -1774,7 +1825,7 @@ const FEATURES = {
     spinSpd: sgn(r) * (0.35 + r() * 0.3), pitch: 0.2 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5); }],
   tornado: [(W, r) => { Object.assign(W.v, { sph: 1, sphF: 2, squash: 1, sphTurns: 5 + r() * 3, bar: 0.5 + r() * 0.2, count: 110 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0,
     spinSpd: sgn(r) * (0.5 + r() * 0.4), pitch: 0.25 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5);
-    W.v.tplain = FORCE_TPLAIN || r() < 0.5 ? 1 : 0; },   // 半分は、ソフトクリームにならない「ふつうの竜巻」
+    W.v.tplain = FORCE_TPLAIN || REC || r() < 0.5 ? 1 : 0; },   // 半分は、ソフトクリームにならない「ふつうの竜巻」
   (W, r) => {   // 竜巻が、ソフトクリームに：
     if (W.v.tplain) {   // ふつうの竜巻：嵐の色で、もっと高く、速く回る
       Object.assign(W.v, { spinSpd: sgn(r) * (1.1 + r() * 0.4), sphTurns: W.v.sphTurns + 2, bar: 0.68, pitch: 0.12 + r() * 0.1, zoom: 0.98, yawAmp: 0.4 });
@@ -1831,7 +1882,7 @@ const FEATURES = {
       fov: 34 + r() * 8, mirror: 0, dual: 0, echo: 0, yawAmp: 0.25, yawSpd: 0.25, rollSpd: 0, spinSpd: 0, camLive: 0.5 });
     if (r() < 0.6) Object.assign(v, STYLES.line); else Object.assign(v, STYLES[pick(r, ['thin', 'dot', 'bar'])]);
     W.lock = { roll: 0, yaw: 0, spin: 0 }; W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; });
-    if (FORCE_RUN || r() < 0.5) { W.run = true; W.runD = 0.82 * 44 * v.trailDz; Object.assign(v, { pitch: 0.1 + r() * 0.08, zoom: 1.5, fov: 50, yawAmp: 0.05, yawSpd: 0, camLive: 0.25 }); }   // 低く構えて、奥へ
+    if (FORCE_RUN || REC || r() < 0.5) { W.run = true; W.runD = 0.82 * 44 * v.trailDz; Object.assign(v, { pitch: 0.1 + r() * 0.08, zoom: 1.5, fov: 50, yawAmp: 0.05, yawSpd: 0, camLive: 0.25 }); }   // 低く構えて、奥へ
   }],
   grid: [(W, r) => {   // グリッド：山脈を90度まわして、もう1つの山脈と重ねた正方形
     const v = W.v, N = 30, p = pick(r, [0, 1, 4, 5, 6, 8]);
@@ -1932,7 +1983,7 @@ FEATURES.oarfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 2; }, (W, r
 // 合体：分裂した並びのまま、つぎの形になる（ソフトクリームは1つずつフレーバーがちがう）
 const FORCE_JACK = new URLSearchParams(location.search).get('jack') || '';   // 確認用
 const FORCE_MARK = new URLSearchParams(location.search).get('mark') || '';
-const FORCE_RUN = !!new URLSearchParams(location.search).get('run'), FORCE_TPLAIN = !!new URLSearchParams(location.search).get('tplain');   // 確認用   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
+const FORCE_RUN = !!new URLSearchParams(location.search).get('run'), FORCE_TPLAIN = !!new URLSearchParams(location.search).get('tplain'), FORCE_PIANO = !!new URLSearchParams(location.search).get('piano');   // 確認用   // 確認用：ff / rew（次の閉じた形を三角形のマークに）
 const JACK = {
   cream: Object.assign((W, r) => { FEATURES.tornado[0](W, r); FEATURES.tornado[1](W, r);
     const rs = W.L[0].rs; W.L[1] = { ...W.L[2], kp1: PI, p: FLAVORS.choco }; W.L[2].p = FLAVORS.vanilla; W.L[0].rs = rs; W.flavor = 'all'; }, { feature: 'tornado', step: 1 }),
@@ -1950,6 +2001,7 @@ const makeFeatureSeq = () => { const r = mulberry(SEED * 13 + 5), seq = [];
   return seq; };
 let FEATURE_SEQ = makeFeatureSeq();
 function featurePlan(loop) {   // その周の特徴的なグラフィック：曲ごとに決まった場所に1つずつ（富士山・星座は別の枠）
+  if (REC && SG.key === 'fuji') return { ...REC_FP };
   const force = new URLSearchParams(location.search).get('feature');
   const r = mulberry(SEED * 31 + loop * 101 + 7), m = {}, n = SG.slots.length;
   const r2 = mulberry(SEED * 57 + loop * 3 + 11);
@@ -2015,6 +2067,7 @@ function spanOf(i) {
   let s = t - 0.55 * (t - tp), e = t + 0.4 * (tn - t);
   if (SG.fast.includes(bar) && i > 0) { s = t - SG.fastLead; e = t + 0.45 * BAR; }   // 形の音が消えてから一気に
   if (mood === 'poster' || mood === 'cons') e = motifAbs(i) + 0.05;          // カメラは、形の音と同時に正面へ
+  if (REC && pmod(i) === 0 && i > 0) { s = t; e = t + 0.5; }   // 収録用：1周の終わりまで、山脈を駆け抜けたまま
   return [s, e];
 }
 const LKEYS = ['a', 'h', 'm', 'ox', 'oy', 'sc', 'rot', 'us', 'k', 'kw', 'kp1', 'kp2', 'n', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr'];
@@ -2058,6 +2111,7 @@ function wp(i) {
       W.feature = P.feature; W.fstep = P.fstep; W.flavor = P.flavor; W.lockTall = P.lockTall; W.tallSwap = P.tallSwap; W.carryOut = P.carryOut; W.carried = P.carried;
       W.baran = P.baran;
       if (P.mark) { W.mark = P.mark; W.markL1 = P.markL1; W.lock = { spin: 0, roll: 0, yaw: 0 }; }   // マークは向きを変えない
+      else if (P.piano) { W.piano = true; W.pianoV = P.pianoV; W.pianoL = P.pianoL; W.lock = { roll: 0, spin: 0 }; }   // ピアノもそのまま
       else if (!P.feature || ['dna', 'uni', 'cylinder', 'torus', 'baran', 'kurage', 'gear', 'saturn', 'infinity', 'aurora', 'crown', 'sakura'].includes(P.feature)) {
         const ms = ['orbit', 'roll', 'zoom', 'tilt', 'flip', 'roll'], n = 1 + (r() < 0.5 ? 1 : 0);
         shuffle(ms, r).slice(0, n).forEach(m => MOVES[m](W, r, moodOf('drop')));
@@ -2093,11 +2147,24 @@ function wp(i) {
         if (n && (FORCE_JACK || r() < pj)) jack = FORCE_JACK && JACK[FORCE_JACK] ? FORCE_JACK : pick(r, Object.keys(JACK));
       }
       // 早回し・遅回し：ときどき（基本の変化の6%）、どこでも。2つの三角形が右向き（早回し）か左向き（遅回し）に並ぶマーク
-      const basicP = !P.feature && !P.scene && !P.carried && !P.mark && (P.v.cpW || 0) < 0.5;
-      const mark = jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && r() < 0.06 ? (r() < 0.5 ? 'ff' : 'rew') : null;
+      const basicP = !P.feature && !P.scene && !P.carried && !P.mark && !P.piano && (P.v.cpW || 0) < 0.5;
+      const mark = jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && !REC && r() < 0.06 ? (r() < 0.5 ? 'ff' : 'rew') : null;
+      // ピアノ：地平線の派生（激レア）。棒が鍵盤になり、鳴っている高さの鍵が沈む
+      const hzP = basicP && Math.abs(P.v.kap) < 0.3 && (P.v.sph || 0) < 0.3 && (P.v.coilR || 0) < 0.15 && (P.v.radial || 0) < 0.2 && (P.v.trail || 0) < 0.2;
+      const piano = !mark && !jack && !carry && !REC && (FORCE_PIANO ? basicP && i > 1 : hzP && r() < 0.035);
       if (jack) {
         JACK[jack](W, r); W.feature = JACK[jack].feature; W.fstep = JACK[jack].step; W.jack = jack;
         stagger(W, P, ['color', 'shape', 'layers', 'style', 'fx', 'cam'], r, 0.5);
+      } else if (piano) {
+        W.piano = true; W.pianoV = { ...P.v }; W.pianoL = P.L.map(l => ({ ...l }));
+        Object.assign(W.v, { kap: 0, poly: 0, sph: 0, coilR: 0, radial: 0, trail: 0, fly: 0, mirror: 0, dual: 0, echo: 0, twist: 0, twSpd: 0, spinSpd: 0, rollSpd: 0, layerDepth: 0,
+          cpW: 0, bar: 1, base: 0, width: 1, smooth: 0, segA: 0, round: 0, cap: 0, peak: 0, tip: 0, spine: 0, fill: 1, beam: 0, taper: 0, thick: 0, glow: 0, scan: 0, grain: 0,
+          floor: 0, refl: 0, grid: 0, hzOff: 1, pitch: 0.62, fov: 30, zoom: 0.92, tx: 0, ty: 0, tz: 0, yawK: sgn(r) * (0.1 + r() * 0.08), rollK: 0, yawAmp: 0.18, yawSpd: 0.22, camLive: 0.25 });
+        const K0 = { ...L0, a: 1, h: 1, m: 4, k: 16, kw: 1, n: 22, bs: 1, ox: 0, oy: 0, sc: 1, rot: 0, rs: 0, rw: 0, tp: 0, cr: 0, yr: 0 };
+        W.L = [{ ...K0, p: P_KEYB, kp1: 1, us: 0.5, wd: 0.56 }, { ...K0, p: P_KEYW, kp1: 0, us: 0, wd: 0.88 }, { ...K0, p: P_KEYF, kp1: 2, us: 0, wd: 0.88 }];   // 黒鍵・白鍵・白鍵の前の面
+        [W.bgKind, W.bg] = darkBg(r); if (W.bgKind === 'sea') { W.bgKind = 'night'; W.bg = BGK.night(r); }
+        W.lock = { roll: 0, spin: 0 };
+        stagger(W, P, ['shape', 'layers', 'style', 'color', 'cam'], r, 0.35);
       } else if (mark) {
         const d = 0.118, L = { ...W.L[0], a: 1, rot: 0, us: 0, sc: 1, cr: 1, oy: 0 };
         W.mark = mark; W.markL1 = { ...P.L[1] };
@@ -2109,6 +2176,9 @@ function wp(i) {
         stagger(W, P, ['shape', 'layers', 'cam'], r, 0.35);
       } else {
       if (carry) {}
+      else if (P.piano) {   // ピアノのあとは、もとの見た目から
+        Object.assign(W.v, P.pianoV); W.L = P.pianoL.map(l => ({ ...L0, ...l })); order.push('layers', 'shape', 'style', 'cam');
+      }
       else if (P.mark) {   // マークのあとは、1つの三角形にもどる
         W.L = [{ ...W.L[0], ox: 0, cr: 0 }, { ...P.markL1 }, W.L[2]]; order.push('layers');
       }
@@ -2122,6 +2192,7 @@ function wp(i) {
       simplify(W);
       if (W.baran) W.L.forEach((l, j) => { l.p = P.L[j].p; l.a = P.L[j].a; });   // バランの色と2枚はそのまま
       const v = W.v;
+      if (REC && REC_SHAPE[bar]) Object.assign(v, REC_SHAPE[bar]);   // 収録用：形を決めておく
       if (Math.abs(v.kap) < 0.95 * PI) v.poly = 0;
       fixPals(W, M);
       if (Math.abs(v.kap) < 0.5 && !v.spinSpd && W.lock.spin === undefined) W.lock.spin = 0;   // 地平線は水平に戻す
@@ -2202,7 +2273,7 @@ function evalQ(c, dt, live) {
     }
     Q[k] = a;
   }
-  Q.bgc = S.bg;
+  Q.bgc = S.bg; Q.piano = pianoP;
   Q.L = S.L.map(l => ({ ...l, ra: MODE_ROW(l.mFrom, c), rb: MODE_ROW(l.m, c), rm: l.mx }));
   Q.L.forEach((l, j) => {   // レイヤーごとの回転（歯車・輪）。ゆっくり元にもどる
     if (live) layerAng[j] += (l.rs || 0) * dt;
@@ -2291,12 +2362,16 @@ cv.addEventListener('webglcontextlost', e => { e.preventDefault(); E = null; });
 cv.addEventListener('webglcontextrestored', () => { try { E = engInit(cv); histN = 0; } catch (e) {} });
 let curAspect = viewAspect(), lastQ = null, scaleLv = 0;
 const SCALES = [1, 0.8, 0.66, 0.5];
-function viewAspect() { return innerHeight > innerWidth * 1.05 ? 'tall' : 'wide'; }
+function viewAspect() { return RECUI ? 'wide' : innerHeight > innerWidth * 1.05 ? 'tall' : 'wide'; }
 function fit() {
   const A = ASPECTS[curAspect], r = $('stage').getBoundingClientRect();
-  const k = Math.max(0.01, Math.min((r.width - 24) / A.w, (r.height - 6) / A.h));
+  const k = RECUI ? Math.max(0.01, Math.min(r.width / A.w, r.height / A.h)) : Math.max(0.01, Math.min((r.width - 24) / A.w, (r.height - 6) / A.h));
   $('frame').style.width = Math.round(A.w * k) + 'px'; $('frame').style.height = Math.round(A.h * k) + 'px';
   sizeCanvas();
+  if (RECUI && $('recInfo')) {   // 収録の枠の大きさ（枠の外に、すき間があるときだけ出す）
+    const fw = Math.round(A.w * k), fh = Math.round(A.h * k), d = devicePixelRatio || 1, room = (r.height - fh) / 2;
+    $('recInfo').textContent = `収録の枠 16:9 ・ ${Math.round(fw * d)} × ${Math.round(fh * d)} px（白い線の内側）`; $('recInfo').hidden = room < 26;
+  }
 }
 function sizeCanvas() {
   if (RENDER) { if (cv.width !== RW || cv.height !== RH) { cv.width = RW; cv.height = RH; return true; } return false; }
@@ -2434,6 +2509,7 @@ function frame(now) {
   if (playing) {
     const c = clockNow();
     switchTick(c); updateCurves(dt, c); motifTick(); Q = evalQ(c, dt, true); progFrame(c); sceneTick(c);
+    if (RECUI) recFrame(c);
     if (window.__camRec) window.__camRec.push([c, tc, Q.yaw, Q.pitch, Q.roll, Q.spin || 0, Q.zoom, Q.tx || 0, Q.ty || 0, Q.tz || 0, dt]);   // 確認用
   } else { idleCurves(t, dt); Q = evalQ(0, 0, false); Q.time = t; Q.L.forEach(L => { L.ra = L.rb = 0; L.rm = 0; }); }
   sizeCanvas();
@@ -2466,9 +2542,42 @@ $('startBtn').addEventListener('click', async () => {
   useSong('fuji'); clockBase = 0; tc = 0;
   play();
 });
+// ---------- 収録用（?rec=1）：ボタンなし。クリックかスペースで、1秒黒のあと1周（60秒）。最後の1小節で絵も音もフェードアウト ----------
+const READY_TXT = '<b>クリック（またはスペース）で収録スタート</b><small>1秒黒い画面のあと、富士山の曲が1周（60秒）流れて、最後はフェードアウトして止まります<br>F キーで全画面 ・ 何度やっても同じ流れです</small>';
+let recState = 'loading';
+function recMsg(html) { const m = $('recMsg'); if (!m) return; m.innerHTML = html || ''; m.hidden = !html; }
+if (RECUI) {
+  document.body.classList.add('rec'); window.__lockCap = true;
+  const blk = document.createElement('div'); blk.id = 'recBlack'; $('frame').appendChild(blk);
+  const msg = document.createElement('div'); msg.id = 'recMsg'; $('frame').appendChild(msg); recMsg('<b>読みこみ中…</b>');
+  const info = document.createElement('div'); info.id = 'recInfo'; document.body.appendChild(info);
+  addEventListener('click', () => recClick());
+  requestAnimationFrame(fit);
+}
+async function recClick() {
+  if (recState === 'ready') {
+    if (!E || !songBufs.fuji) return;
+    recState = 'starting'; recMsg('');
+    try { await actx.resume(); } catch (e) {}
+    useSong('fuji'); clockBase = 0; tc = 0; scaleLv = 0; capLevel = 0;
+    setTimeout(() => {
+      play(); recState = 'playing'; $('recBlack').style.opacity = 0;
+      const a0 = audioAt(DUR - BAR), a1 = audioAt(DUR);   // 音も最後の1小節でフェードアウト
+      master.gain.cancelScheduledValues(0); master.gain.setValueAtTime(1, a0); master.gain.linearRampToValueAtTime(0, a1);
+    }, 1000);
+  } else if (recState === 'ended') location.reload();
+}
+function recFrame(c) {
+  if (recState !== 'playing') return;
+  $('recBlack').style.opacity = clamp((c - (DUR - BAR)) / BAR);
+  if (c >= DUR) {
+    recState = 'ended'; stopAudio(); playing = false; $('recBlack').style.opacity = 1;
+    setTimeout(() => recMsg('<small>もう一度収録するときは、クリック（ページを読みなおします）</small>'), 1500);
+  }
+}
 // ほかのアプリに切りかえたら一時停止。もどったら「つづける」
 function pause() { if (!playing) return; stopAudio(); playing = false; document.body.classList.add('paused'); $('pauseBtn').querySelector('b').textContent = '再生'; }
-document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing && !RECUI) pause(); });   // 収録中は止めない
 $('pauseBtn').addEventListener('click', () => { if (playing) pause(); else if (document.body.classList.contains('paused')) { if (viewAspect() !== curAspect) curAspect = viewAspect(); play(); } });
 $('resumeBtn').addEventListener('click', () => { if (viewAspect() !== curAspect) curAspect = viewAspect(); play(); });
 
@@ -2482,7 +2591,7 @@ const ZK_GROUPS = [
   { n: '★★★ レア', items: [['ff', '早回し'], ['rew', '遅回し'], ['uni_split', 'うにの分裂'], ['sailfish', 'バショウカジキ'], ['oarfish', 'リュウグウノツカイ'],
     ...FLAVOR_KEYS.map(f => ['cream_' + f, `ソフトクリーム（${{ vanilla: 'バニラ', choco: 'チョコ', strawberry: 'いちご', matcha: '抹茶', mix: 'ミックス' }[f]}）`]),
     ...Object.values(MOTIFS).map(M => [M.zk, M.n])] },
-  { n: '★★★★ 激レア', items: [['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
+  { n: '★★★★ 激レア', items: [['piano', 'ピアノ'], ['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ']] },
 ];
 const ZK_NAME = Object.fromEntries(ZK_GROUPS.flatMap(g => g.items.map(([id, n]) => [id, n])));
 const ZK_TOTAL = Object.keys(ZK_NAME).length, OTHER_MAX = 12;
@@ -2508,6 +2617,7 @@ function subjectsAt(c, Q) {
   const B = wp(tc), A = tc > 0 ? wp(tc - 1) : null, x = clamp((c - B.s) / Math.max(1e-3, B.e - B.s)), W = x >= 0.5 || !A ? B : A;
   if (W.scene === 'fuji' && (W !== B || x > 0.6)) add('fuji');
   if (W.mark && (W !== B || x > 0.6)) { add(W.mark); return [...out]; }   // 早回し・遅回しのマーク
+  if (W.piano && (W !== B || x > 0.6)) { add('piano'); return [...out]; }
   const f = W.feature, cpOn = (Q.cpW || 0) > 0.5 && (Q.cpPh ?? 1) > 0.5;
   if (f) {
     if (W.jack) { if (W.jack === 'cream') { for (let k = 0; k < Math.min(5, Q.cpN || 1); k++) add('cream_' + FLAVOR_KEYS[k]); } else add(f); }   // 合体：写っているものの欄が一度に埋まる
@@ -2582,6 +2692,7 @@ function flyToZukan(src) {   // 撮った画像が、図鑑のボタンへ吸い
 }
 $('capBtn').addEventListener('click', capture);
 addEventListener('keydown', e => {   // パソコン：スペースキーでもキャプチャー
+  if (RECUI) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); recClick(); } else if (e.key === 'f' || e.key === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); } return; }
   if (e.key === ' ' && playing && !$('zukan').classList.contains('show') && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); capture(); }
 });
 // ---------- 図鑑を開く（音とビジュアルは動いたまま） ----------
@@ -2756,7 +2867,7 @@ function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add(
 // ---------- 起動 ----------
 if (!RENDER) initAudio();
 if (!E) { $('loadMsg').innerHTML = 'このブラウザでは表示できません（WebGL2が必要です）。<br>新しいブラウザでお試しください'; $('loadMsg').classList.add('err'); }
-if (!RENDER) loadSong('fuji').then(() => { if (E) $('startBtn').disabled = false; $('loadMsg').textContent = ''; Object.keys(SONGS).forEach(k => loadSong(k).catch(() => {})); })   // ほかの曲も先に読み込んでおく（切りかえを待たせない）
+if (!RENDER) loadSong('fuji').then(() => { if (E) $('startBtn').disabled = false; if (RECUI && E) { recState = 'ready'; recMsg(READY_TXT); } $('loadMsg').textContent = ''; Object.keys(SONGS).forEach(k => loadSong(k).catch(() => {})); })   // ほかの曲も先に読み込んでおく（切りかえを待たせない）
   .catch(() => { $('loadMsg').textContent = '曲を読み込めませんでした。電波のよいところでページを読み込みなおしてください'; $('loadMsg').classList.add('err'); });
 loadSettings();
 zkLoad();

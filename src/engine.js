@@ -524,6 +524,18 @@ function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さ
     const len = handle ? Rr * 0.3 : Rr * 0.93 - r0, dx = Math.sin(a), dy = Math.cos(a);
     o[0] = cx + dx * r0; o[1] = cy0 + dy * r0; o[2] = 0.004; o[3] = dx; o[4] = dy; o[5] = 0;
     o[6] = len / Math.max(1e-3, (0.5 + (Q.base || 0) + (LL.bs || 0)) * HW * (Q.bar || 1) * (LL.h || 1));
+  } else if (k === 16) {   // ピアノ：白鍵（kp1=0）・黒鍵（1）・白鍵の前の面（2）。鍵は奥のはしを軸に、鳴っている高さほど手前が沈む
+    const NW = 22, WS = [0, 2, 4, 5, 7, 9, 11], part = LL.kp1 || 0, pr = Q.piano, x = -1.1 + 2.2 * u;
+    const den = Math.max(1e-3, ((Q.base || 0) + (LL.bs || 0)) * HW * (Q.bar || 1) * (LL.h || 1));
+    let semi, len = 0.62, y0 = 0, z0 = -0.31, show = 1;
+    if (part === 1) {   // 黒鍵：白鍵のさかいめ（棒を半分ずらして置く）。E-F・B-C のさかいめには無い
+      const bi = Math.round(u * NW), wl = bi - 1, wm = ((wl % 7) + 7) % 7;
+      show = bi > 0 && bi < NW && wm !== 2 && wm !== 6 ? 1 : 0;
+      semi = 12 * Math.floor(wl / 7) + WS[wm] + 1; len = 0.38; y0 = 0.034;
+    } else { const w = Math.min(NW - 1, Math.floor(u * NW)); semi = 12 * Math.floor(w / 7) + WS[w % 7]; }
+    const p = pr ? pr[Math.max(0, Math.min(pr.length - 1, semi))] || 0 : 0, th = 0.15 * p, cs = Math.cos(th), sn = Math.sin(th);
+    if (part === 2) { o[0] = x; o[1] = y0 - len * sn; o[2] = z0 + len * cs; o[3] = 0; o[4] = -cs; o[5] = -sn; o[6] = 0.055 / den; }
+    else { o[0] = x; o[1] = y0; o[2] = z0; o[3] = 0; o[4] = -sn; o[5] = cs; o[6] = show * len / den; }
   } else if (k === 14) {   // 桜：5まいの花びら（先に小さな切れこみ）から外向きの棒
     const R = LL.kp2 || 0.5, th = TAU_E * u + lr, rr = th => { const sv = Math.abs(Math.sin(2.5 * th)), fr = (2.5 * th / Math.PI) % 1, nt = Math.exp(-(((fr - 0.5) / 0.045) ** 2));
       return R * (0.42 + 0.58 * Math.pow(sv, 0.55) - 0.16 * nt); };
@@ -641,7 +653,8 @@ function camOf(Q, shapes, asp) {
   shapes.forEach((sh, j) => {
     const L = Q.L[j], wgt = j === 0 ? 1 : smooth01(0.05, 0.7, L.a);
     let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9, bz0 = 1e9, bz1 = -1e9, qx0 = 1e9, qx1 = -1e9, qy0 = 1e9, qy1 = -1e9;
-    const P = sh.P, N = sh.N, hm = HW * Q.bar * Math.max(L.h, Q.hMax * (j ? 0 : 1)) * (L.sc ?? 1) * (1 + (Q.base || 0) + (L.bs || 0));
+    const P = sh.P, N = sh.N, hm = L.k === 16 && L.kw > 0.5 ? HW * Q.bar * L.h * (L.sc ?? 1) * ((Q.base || 0) + (L.bs || 0))   // ピアノの鍵：長さは音で変わらない
+      : HW * Q.bar * Math.max(L.h, Q.hMax * (j ? 0 : 1)) * (L.sc ?? 1) * (1 + (Q.base || 0) + (L.bs || 0));
     for (let i = 0; i < SAMP; i += 4) {
       const o = i * 6;
       for (const k of [0, 1]) {

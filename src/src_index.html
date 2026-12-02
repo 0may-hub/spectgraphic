@@ -24,6 +24,17 @@
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #frame::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
   #frame.shutter::after { animation: shutter .38s ease-out; }
+  /* 収録用（?rec=1）：16:9の枠を画面いっぱいに。ボタン・タイトル・通知・カーソルは出さない。枠の外に細い白線 */
+  body.rec { background: #000; cursor: none; }
+  body.rec header, body.rec #dock, body.rec #toast, body.rec #backBtn, body.rec #startOverlay, body.rec #zukan { display: none !important; }
+  body.rec #frame { border-radius: 0; box-shadow: none; outline: 1px solid rgba(255,255,255,.3); outline-offset: 3px; }
+  #recBlack { position: absolute; inset: 0; background: #000; pointer-events: none; z-index: 5; }
+  #recMsg { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 8%;
+            color: rgba(255,255,255,.78); font: 500 16px/1.7 system-ui, sans-serif; text-align: center; pointer-events: none; }
+  #recMsg[hidden] { display: none; }
+  #recMsg small { color: rgba(255,255,255,.45); font-size: 12px; font-weight: 400; }
+  #recInfo { position: fixed; left: 0; right: 0; bottom: 4px; text-align: center; color: rgba(255,255,255,.32); font: 11px/1.4 system-ui, sans-serif; pointer-events: none; }
+  #recInfo[hidden] { display: none; }
   /* 動画の書き出し（?render=1）：絵を画面いっぱいに。ボタンや通知は出さない（図鑑・写真が吸いこまれる動き・タップは出す） */
   body.render header, body.render #dock, body.render #toast, body.render #backBtn, body.render #startOverlay { visibility: hidden !important; }
   body.render #frame { position: fixed; left: 0; top: 0; width: 100vw !important; height: 100vh !important; border-radius: 0; box-shadow: none; }
