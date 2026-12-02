@@ -1,8 +1,9 @@
 // 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
 const REC = new URLSearchParams(location.search).has('rec');
-const REC_PLAN = [[0, 'intro'], [2.5, 'intro'], [4, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21.5, 'drop'], [23, 'outro'], [24, 'outro'], [24.75, 'outro'], [26.25, 'outro']];
-const REC_FP = { 4: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21.5: ['telescope', 1], 23: ['saturn', 0], 24: ['saturn', 1], 24.75: ['terrain', 0], 26.25: ['terrain', 1] };   // オーロラ → DNA、サビは花火 → 望遠鏡、アウトロは土星 → 山脈（全体を見せてから奥へ）
-const REC_SHAPE = { 2.5: { kap: Math.PI, poly: 0 }, 10: { kap: Math.PI, poly: 1, sides: 4, polyRot: Math.PI / 4 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円、Aメロ後半は四角形、ブレイクは三角形
+const REC_PLAN = [[0, 'intro'], [2, 'intro'], [4, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21, 'drop'], [22, 'drop'], [23, 'outro'], [24, 'outro'], [25, 'outro'], [26, 'outro']];   // 変化はどれも小節の頭でそろう
+const REC_FP = { 4: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21: ['telescope', 1], 22: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 25: ['terrain', 0], 26: ['terrain', 1] };   // オーロラ → DNA、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
+const REC_SHAPE = { 2: { kap: Math.PI, poly: 0 }, 10: { kap: Math.PI, poly: 1, sides: 4, polyRot: Math.PI / 4 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円、Aメロ後半は四角形、ブレイクは三角形
+const REC_LEAD = { 22: 1 };   // 変わり始めるのは、そろう小節の頭の何小節前か（ふつうは2拍前。望遠鏡の中を通るところだけ1小節かけて）
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -250,7 +251,7 @@ const GROUPS = {
   color: ['sea'],
   split: ['cpW', 'cpN'],
   fx: ['cap', 'peak', 'echo', 'glow', 'refl', 'floor', 'grid', 'stars', 'grain', 'scan', 'ink', 'axis'],
-  cam: ['zoom', 'pitch', 'fov', 'yawK', 'yawAmp', 'rollK', 'yawSpd', 'rollSpd', 'tx', 'ty', 'tz', 'camLive', 'fitK', 'fitW', 'fitH', 'fitCy'],
+  cam: ['zoom', 'pitch', 'fov', 'yawK', 'yawAmp', 'rollK', 'yawSpd', 'rollSpd', 'tx', 'ty', 'tz', 'camLive', 'fitK', 'fitW', 'fitH', 'fitCy', 'fitT'],
   fly: ['fly', 'flyD'],
   spin: ['spinK', 'spinSpd'],
 };
@@ -337,7 +338,7 @@ function posterV() {
     kap: 0, poly: 0, sides: 6, polyRot: 0, coilR: 0, coilTurns: 2, strand: 0, radial: 0, radSign: 1, coilSpd: 0, twist: 0, twSpd: 0,
     trail: 0, trailDz: 0.1, trailDir: 1, layerDepth: 0, trailMode: 0, trailExp: 0.05, trailN: 20,
     count: 100, width: 0.6, smooth: 0, segA: 0, segP: 0.72, segF: 0.7, round: 0, tip: 0, fill: 1, spine: 0, bar: 1, mirror: 0, dual: 0, thick: 0, beam: 0,
-    sph: 0, sphF: 0, sphTurns: 10, squash: 1, hzOff: 0, taper: 0, base: 0, sea: 0, cpW: 0, cpN: 1, camLive: 0, fitK: 0, fitW: 1.3, fitH: 0.8, fitCy: 0.25,
+    sph: 0, sphF: 0, sphTurns: 10, squash: 1, hzOff: 0, taper: 0, base: 0, sea: 0, cpW: 0, cpN: 1, camLive: 0, fitK: 0, fitW: 1.3, fitH: 0.8, fitCy: 0.25, fitT: 1,
     cap: 1, peak: 0, echo: 0, glow: 1, refl: 1, floor: 1, grid: 1, stars: 1, grain: 0, scan: 0, ink: 0, axis: 0,
     zoom: 1, pitch: 0.017, fov: 26, yawK: 0, yawAmp: 0, rollK: 0, yawSpd: 0, rollSpd: 0, tx: 0, ty: 0, tz: 0, fly: 0, flyD: 1, spinK: 0, spinSpd: 0,
   };
@@ -390,12 +391,13 @@ const darkBg = r => { const k = W8(r, { night: 1, black: 1, deep: 1, navy: 1, se
 const pals2 = r => shuffle([0, 1, 2, 3, 6, 7], r);
 function clearFeature(W, keep) {   // 特徴的なグラフィックの部分をもどす（基本の形へ）。keep：分裂・背中合わせの並びはそのまま
   if (!keep) W.v.cpW = 0;
-  Object.assign(W.v, { coilR: 0, radial: 0, coilSpd: 0, twist: 0, twSpd: 0, trail: 0, trailMode: 0, trailDir: 1, trailN: 20, fly: 0, sph: 0, squash: 1, layerDepth: 0, hzOff: 0, fitK: 0, thick: Math.min(W.v.thick, 1), taper: 0, base: 0 });
+  Object.assign(W.v, { coilR: 0, radial: 0, coilSpd: 0, twist: 0, twSpd: 0, trail: 0, trailMode: 0, trailDir: 1, trailN: 20, fly: 0, sph: 0, squash: 1, layerDepth: 0, hzOff: 0, fitK: 0, fitT: 1, thick: Math.min(W.v.thick, 1), taper: 0, base: 0 });
   if (W.v.fov > 42) W.v.fov = 30 + W.r() * 10;
   W.v.tx = W.v.ty = W.v.tz = 0;
   W.L.forEach(l => Object.assign(l, L0, keep ? { ox: l.ox, oy: l.oy, sc: l.sc, rot: l.rot, us: l.us } : {}));
 }
 let CYL = null;
+const TELE_PASS = -3.2;   // 望遠鏡：通りぬけるとき、筒がカメラのうしろへ流れる量（星は筒の奥 0.78 から、まん中 0 へ）
 const FORCE_SPLIT = +new URLSearchParams(location.search).get('split') || 0;   // 確認用
 const FEATURES = {
   dna: [(W, r) => {   // 2本の鎖から音の棒がのびて、まん中で出会う（はしご）
@@ -468,10 +470,13 @@ const FEATURES = {
     W.lock = { roll: 0 }; W.lockTall = null;
     if (!(W.L[0].a > 0.5)) W.L[0] = { ...W.L[0], a: 1, sc: 1 };   // 花火のすぐあと（形が消えている）でも、筒が見えるように
     W.L[2] = { ...W.L[2], a: 0, ...L0, k: 8, kw: 1, kp1: 0.4, kp2: 0.78, n: 150 };
-  }, (W, r) => {   // 一気に中をのぞきこむと、奥に五角形から内向きの棒でできた星が現れる
-    Object.assign(W.v, { pitch: -1.4, yawAmp: 0, yawSpd: 0, zoom: 1, fov: 54, camLive: 0.15, spinSpd: W.v.spinSpd * 0.4, fitK: 1, fitW: 0.62, fitH: 0.62, fitCy: 0.1 });
+  }, (W, r) => {   // 筒の中心の真下から、まっすぐ一気に中をのぞきこむと、奥に五角形から内向きの棒でできた星が現れる
+    Object.assign(W.v, { pitch: -Math.PI / 2, yawAmp: 0, yawSpd: 0, zoom: 1, fov: 54, camLive: 0, spinSpd: W.v.spinSpd * 0.4, tx: 0, ty: 0, tz: 0, fitK: 1, fitW: 0.62, fitH: 0.62, fitCy: 0.1, fitT: 1.2 });   // fitT：縦長では少し引く（星が横にはみ出さないように）
     W.lock = { roll: 0 }; W.lockTall = null; W.fast = true;
     W.L[0].a = 1; W.L[1] = { ...W.L[1], a: 0 }; W.L[2] = { a: 1, p: pick(r, [6, 4, 2]), h: 1.15, m: 1, ...L0, k: 8, kw: 1, kp1: 0.4, kp2: 0.78, n: 150, rs: sgn(r) * 0.12, rw: 1 };
+  }, (W, r) => {   // 筒の中を通りぬけて、奥の星の前へ（筒はカメラのうしろへ流れていく）。次の形は、この星から変わる（wp の lsrc）
+    W.v.fitCy = 0; W.thru = true;   // 星はまん中へ（次の形がその場で生まれ、カメラが形の中に入らないように）。カメラは星と一緒に動く
+    W.L[0] = { ...W.L[0], oy: TELE_PASS }; W.L[2] = { ...W.L[2], kp2: 0.001 };   // 0 だと星の高さがきまりの値（-0.86）になるので
   }],
   aurora: [(W, r) => {   // オーロラ：夜空にうねる帯から、光の柱がゆらめくカーテン
     Object.assign(W.v, { kap: 0, poly: 0, sph: 0, mirror: 1, dual: 0, bar: 0.95, count: 150, ...STYLES.beam, width: 0.55, taper: 0, base: 0.12, spine: 0, peak: 0, echo: 0, cap: 0,
@@ -697,6 +702,7 @@ function spanOf(i) {
   if (SG.fast.includes(bar) && i > 0) { s = t - SG.fastLead; e = t + 0.45 * BAR; }   // 形の音が消えてから一気に
   if (mood === 'poster' || mood === 'cons') e = motifAbs(i) + 0.05;          // カメラは、形の音と同時に正面へ
   if (REC && pmod(i) === 0 && i > 0) { s = t; e = t + 0.5; }   // 収録用：1周の終わりまで、山脈を駆け抜けたまま
+  else if (REC && i > 0 && mood !== 'poster' && !SG.fast.includes(bar)) { s = t - (REC_LEAD[bar] ?? 0.5) * BAR; e = t; }   // 収録用：小節の頭の2拍前から変わり、頭でぴったりそろう
   return [s, e];
 }
 const LKEYS = ['a', 'h', 'm', 'ox', 'oy', 'sc', 'rot', 'us', 'k', 'kw', 'kp1', 'kp2', 'n', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr'];
@@ -713,6 +719,10 @@ function wp(i) {
     W.s = W.e = t;
   } else {
     const P = wp(i - 1); [W] = [copyWP(P)]; W.r = r; W.touched = new Set(); W.mood = mood;
+    // 望遠鏡のあと：奥の星（レイヤー2）が、そのまま次の形（レイヤー0）に変わる。通りぬけた筒（レイヤー0）はレイヤー2へ移して消す
+    if (P.feature === 'telescope' && P.fstep === FEATURES.telescope.length - 1 && mood !== 'dropCam' && !(FP[bar] && FP[bar][0] === 'telescope')) {
+      W.L = [{ ...P.L[2] }, { ...P.L[1] }, { ...P.L[0] }]; W.lsrc = [2, 1, 0];
+    }
     const [s, e0] = spanOf(i), e = Math.min(e0, spanOf(i + 1)[0] - 0.02);
     W.s = s; W.e = e;
     if (mood === 'poster') {   // 富士山：見た目は小節14の前半までにポスターへ。カメラだけ、かくれた山の音と同時に正面へ
@@ -759,6 +769,7 @@ function wp(i) {
       stagger(W, P, order, r, 0.5);
       if (W.winAll === 'layers-long') W.win.layers = [0, 1];   // 噛み合わせは、通り抜ける動きをゆっくり見せる
       if (W.fast) { W.win.cam = W.win.lock = [0.42, 0.62]; W.win.layers = [0.5, 0.85]; W.win.shape = [0.3, 0.6]; }   // 望遠鏡：一気にのぞきこむ
+      if (W.thru) { W.win.cam = W.win.lock = W.win.layers = [0, 1]; }   // 望遠鏡の中を通る：星とカメラが一緒に進み、筒だけがうしろへ流れる
     } else {   // 基本の変化
       const M = moodOf(mood), order = [];
       W.v.camLive = M.camLive;
@@ -846,6 +857,10 @@ function wp(i) {
       }
     }
   }
+  if (W.lsrc) {   // 通りぬけた筒は、カメラのうしろで消える。カメラが先に引いて回りこみ、星はそのあとで次の形へ（形の中にカメラが入らないように）
+    W.L[2] = { ...W.L[2], a: 0, oy: TELE_PASS }; W.lhide = [2];   // 筒はもうカメラのうしろ：はじめから消しておく（カメラの枠にも入れない）
+    W.win.cam = W.win.lock = [0, 0.7]; W.win.layers = [0.25, 1]; if (W.win.shape) W.win.shape = [0.25, 1];
+  }
   W.tBar = t; delete W.r; delete W.touched;
   WPS.set(i, W);
   for (const k of WPS.keys()) if (k < i - 6) WPS.delete(k);
@@ -884,7 +899,7 @@ function blend(F, B, c) {   // F（始まりの状態）から B（目標点）�
   v.cpN = T.v.cpW > 0 ? T.v.cpN : F.v.cpN ?? 1;   // 分裂の数は混ぜない
   const xc = ex('color'), xL = ex('layers');
   const bg = { sky: [0, 1, 2].map(k => mixC3(F.bg.sky[k], T.bg.sky[k], xc)), gnd: [0, 1].map(k => mixC3(F.bg.gnd[k], T.bg.gnd[k], xc)), ink: mixC3(F.bg.ink, T.bg.ink, xc), cap: mixC3(F.bg.cap, T.bg.cap, xc) };
-  const L = T.L.map((Lb, j) => { const La = F.L[j], o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
+  const L = T.L.map((Lb, j) => { const La0 = F.L[B.lsrc ? B.lsrc[j] : j], La = B.lhide && B.lhide.includes(j) ? { ...La0, a: 0 } : La0, o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
     for (const k of ['a', 'h', 'ox', 'oy', 'sc', 'rot', 'us', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr']) o[k] = lerp(La[k] ?? 0, Lb[k] ?? 0, xL);
     // レイヤーごとの形：ちがう形どうしは、いったん基本の形をとおってから
     const ka = La.kw > 0 ? La.k || 0 : 0, kb = Lb.kw > 0 ? Lb.k || 0 : 0, wa = ka ? La.kw : 0, wb = kb ? Lb.kw : 0;
@@ -898,6 +913,7 @@ function evalQ(c, dt, live) {
   if (live) while (c >= wp(tc + 1).s) {   // 次の目標点へ：いまの見た目から始める（重なっても瞬間移動しない）
     const A = wp(tc), N = wp(tc + 1), cur = blend(A.from || stateOf(tc > 0 ? wp(tc - 1) : A), A, c);
     N.from = { v: cur.v, bg: cur.bg, L: cur.L.map(l => ({ ...l, m: l.mx > 0.5 ? l.m : l.mFrom })) };
+    if (N.lsrc) { const la = layerAng.slice(); N.lsrc.forEach((k, j) => { layerAng[j] = la[k]; }); }   // 望遠鏡の星がレイヤー0へ移る：回っている角度も一緒に
     tc++;
   }
   const B = wp(tc), F = B.from || stateOf(tc > 0 ? wp(tc - 1) : B), S = blend(tc > 0 ? F : stateOf(B), B, c);
@@ -981,10 +997,13 @@ const orbit = { arm: false, i: null, dir: 1 };
 function burstsAt(c) {
   const bursts = [], LIFE = 2.6, wide = curAspect === 'wide';
   // はじめの1発：玉（うにのような球）が消えるのと同時に、まん中で咲く（玉と花火のあいだに何もない時間ができないように）
+  let b0 = null;   // はじめの1発の拍（その拍は、ふつうの1発を出さない）
   for (let i = tc; i >= Math.max(1, tc - 2); i--) {
     const H = wp(i), A = wp(i - 1);
     if (H.feature !== 'hanabi' || A.feature === 'hanabi' || !H.win.layers) continue;
-    const span = Math.max(1e-3, H.e - H.s), t0 = H.s + (H.win.layers[0] + 0.5 * (H.win.layers[1] - H.win.layers[0])) * span, age = c - t0;
+    const span = Math.max(1e-3, H.e - H.s);
+    b0 = Math.round((H.s + (H.win.layers[0] + 0.5 * (H.win.layers[1] - H.win.layers[0])) * span) / BEAT);   // 玉が消えるころの、いちばん近い拍で
+    const t0 = b0 * BEAT, age = c - t0;
     if (age >= 0 && age <= LIFE) {
       const r = mulberry(SEED + i * 31 + 7), pal = HANABI_C[Math.floor(r() * HANABI_C.length)], grow = 1 - Math.exp(-age / 0.09), s = 0.5 * (0.35 + 0.65 * grow) * (1 + 0.12 * age);
       const a = age < 1.0 ? 1 : Math.exp(-(age - 1.0) / 0.5), hot = Math.max(0, 1 - age / 0.3);
@@ -993,17 +1012,18 @@ function burstsAt(c) {
     break;
   }
   for (let b = Math.floor((c - LIFE) / BEAT); b <= Math.floor(c / BEAT); b++) {
-    const r = mulberry(SEED + b * 977 + 13), nb = b % 4 === 0 ? (r() < 0.3 ? 2 : 1) : r() < 0.5 ? 1 : 0;   // まばらに
+    if (b0 !== null && b <= b0) continue;   // はじめの1発より前・同じ拍には出さない
+    const r = mulberry(SEED + b * 977 + 13), nb = 1;   // 1拍に1発
     for (let q = 0; q < nb; q++) {
-      const tq = b * BEAT + q * 0.13 + r() * 0.04;
+      const tq = b * BEAT + r() * 0.03;
       // 場所は、黄金比でずらして画面にまんべんなく散らす（続けて同じあたりに咲かない）
       const gx = ((0.13 + b * 0.6180339887 + q * 0.5) % 1 + 1) % 1, gy = ((0.29 + b * 0.7548776662 + q * 0.37) % 1 + 1) % 1;
-      const x = ((gx * 2 - 1) * 0.92 + (r() - 0.5) * 0.1) * (wide ? 1.42 : 0.75), y = wide ? -0.42 + (gy * 0.9 + r() * 0.1) * 1.3 : -0.62 + (gy * 0.9 + r() * 0.1) * 1.7, z = (r() - 0.5) * 0.9, sz = (0.26 + r() * 0.3) * (wide ? 1 : 1.15);   // 画面の上から下まで広く
+      const x = ((gx * 2 - 1) * 0.92 + (r() - 0.5) * 0.1) * (wide ? 1.42 : 0.75), y = wide ? -0.42 + (gy * 0.9 + r() * 0.1) * 1.3 : -0.62 + (gy * 0.9 + r() * 0.1) * 1.7, z = (r() - 0.5) * 0.9, sz = (0.26 + r() * 0.3) * (wide ? 1 : 1.02);   // 画面の上から下まで広く
       const pal = HANABI_C[Math.floor(r() * HANABI_C.length)], seg = r() < 0.5 ? 1 : 0, n = 110 + Math.floor(r() * 60), w = 0.2 + r() * 0.16, len = 1.5 + r() * 0.5, lag = r() * 0.22, mode = r();
       const age = c - tq;
       if (age < 0 || age > LIFE || featureW(tq, 'hanabi') < 0.5) continue;
       const grow = 1 - Math.exp(-age / 0.11), s = sz * (0.22 + 0.78 * grow) * (1 + 0.12 * age);
-      const a = (age < 1.0 ? 1 : Math.exp(-(age - 1.0) / 0.5)) * (age > 1.1 ? 0.72 + 0.28 * Math.sin(age * 37 + b * 3.1 + q) : 1);
+      const a = (age < 0.8 ? 1 : Math.exp(-(age - 0.8) / 0.4)) * (age > 0.9 ? 0.72 + 0.28 * Math.sin(age * 37 + b * 3.1 + q) : 1);   // 1拍ごとに咲くので、少し早めに消える（重なりすぎないように）
       const hot = Math.max(0, 1 - age / 0.3);
       const row = mode < 0.6 ? rowAt(c - lag) : mode < 0.8 ? 1 : 2;   // 咲いている間も、いまの音に合わせて動く
       bursts.push({ x, y: y - 0.06 * age * age, z, s, a, age, row, c0: mixC3(rgb(pal[0]), [1, 1, 1], hot * 0.5), c1: mixC3(rgb(pal[1]), [1, 1, 1], hot * 0.7), seg, n, w, len });
@@ -1283,7 +1303,7 @@ function subjectsAt(c, Q) {
   if (f) {
     if (W.jack) { if (W.jack === 'cream') { for (let k = 0; k < Math.min(5, Q.cpN || 1); k++) add('cream_' + FLAVOR_KEYS[k]); } else add(f); }   // 合体：写っているものの欄が一度に埋まる
     else if (f === 'tornado' && W.fstep === 1 && W.flavor) add('cream_' + W.flavor);
-    else if (f === 'telescope') add(W.fstep === 1 ? 'telescope' : 'cylinder');
+    else if (f === 'telescope') add(W.fstep >= 1 ? 'telescope' : 'cylinder');
     else if (f === 'sailfish' || f === 'oarfish') add(W.fstep === 1 ? f : 'fish');
     else if (f === 'uni') { add('uni'); if (cpOn) add(Q.cpN >= 16 ? 'uni16' : 'uni_split'); }
     else add(f);

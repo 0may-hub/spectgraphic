@@ -651,6 +651,7 @@ function shapeOf(Q, j, out) {
 // =====================================================
 //  カメラ
 // =====================================================
+const PI_H = Math.PI / 2;
 function camOf(Q, shapes, asp) {
   // 形の大きさ（音で揺れないように、棒の高さは最大値で見積もる）。見えているレイヤーをすべて入れる
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9, rx0 = 1e9, rx1 = -1e9, ry0 = 1e9, ry1 = -1e9;
@@ -688,16 +689,17 @@ function camOf(Q, shapes, asp) {
   const cx = (x0 + x1) / 2, cyy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
   let halfW = Math.max((rx1 - rx0) / 2, 0.05), halfH = Math.max((ry1 - ry0) / 2, 0.05);
   const fk = Q.fitK || 0;
-  if (fk > 0) { halfW += ((asp > 1 ? Q.fitW : Q.fitH * 0.6) - halfW) * fk; halfH += ((asp > 1 ? Q.fitH : Q.fitW * 0.82) - halfH) * fk; }
+  if (fk > 0) { const ft = asp > 1 ? 1 : Q.fitT || 1; halfW += ((asp > 1 ? Q.fitW : Q.fitH * 0.6 * ft) - halfW) * fk; halfH += ((asp > 1 ? Q.fitH : Q.fitW * 0.82 * ft) - halfH) * fk; }   // fitT：縦長だけ少し引く
   // 地平線のときはポスターと同じ：横幅いっぱい・地平線を画面の決まった高さに
   const dW = 1 / (0.967 * asp * tf);
   const dS = Math.max(halfW / (asp * tf), halfH / tf) / 0.86;
   let d = (dW + (dS - dW) * (1 - hz)) / Q.zoom / (asp < 1 ? 1 + 0.22 * hz : 1);   // 縦長の地平線はポスターと同じく少し大きく
   const tgt = [(cx * (1 - fk) + 0 * fk) * (1 - hz) + Q.tx, (cyy * (1 - fk) + (Q.fitCy || 0) * fk) * (1 - hz) + Q.ty, (cz * (1 - fk)) * (1 - hz) + Q.tz];
   if (Q.fly > 0) d += (Q.flyD - d) * Q.fly;
-  const yaw = Q.yaw, pit = clamp(Q.pitch, -1.45, 1.45);
+  const yaw = Q.yaw, pit = clamp(Q.pitch, -PI_H, PI_H);   // 真上・真下からも見られる（望遠鏡をまっすぐのぞく）
   const eye = [tgt[0] + d * Math.sin(yaw) * Math.cos(pit), tgt[1] + d * Math.sin(pit), tgt[2] + d * Math.cos(yaw) * Math.cos(pit)];
-  const V = M4.mul(M4.rotZ(Q.roll), M4.look(eye, tgt, [0, 1, 0]));
+  const up = [-Math.sin(pit) * Math.sin(yaw), Math.cos(pit), -Math.sin(pit) * Math.cos(yaw)];   // 向きから決まる上（真上・真下でもくずれない。ふつうの角度では今までと同じ）
+  const V = M4.mul(M4.rotZ(Q.roll), M4.look(eye, tgt, up));
   const shiftY = (asp > 1 ? -0.24 : -0.0266) * hz;
   const Pm = M4.mul(M4.shift(0, shiftY), M4.persp(fov, asp, 0.01, 200));
   return { VP: M4.mul(Pm, V), eye, tgt, d, tf, fov };
