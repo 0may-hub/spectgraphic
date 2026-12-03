@@ -595,7 +595,7 @@ function shapeOf(Q, j, out) {
   const lz = -j * Q.layerDepth, LL = Q.L[j] || {}, lsc = LL.sc ?? 1, lox = LL.ox || 0, loy = LL.oy || 0;
   const lr = LL.rot || 0, lc = Math.cos(lr), ls = Math.sin(lr);
   const pv = (LL.cr || 0) * (ak >= Math.PI ? cy : 0), pvx = -pv * Math.sin(Q.spin), pvy = pv * Math.cos(Q.spin);   // 閉じた形は、形の中心のまわりに回す（背中合わせ→六芒星）
-  const sph = Q.sph || 0, sForm = Q.sphF || 0, sT = Q.sphTurns || 10, SR = 0.55;
+  const sfw = clamp(LL.sfw || 0), sph = Q.sph || 0, sForm = (Q.sphF || 0) + ((LL.sF || 0) - (Q.sphF || 0)) * sfw, sT = (Q.sphTurns || 10) + ((LL.sT || 10) - (Q.sphTurns || 10)) * sfw, SR = 0.55;   // sfw：このレイヤーだけ、自分の筒・球の形をたもつ（望遠鏡の筒をくぐる間に、星が球になる）
   const kk = LL.k || 0, kw = kk ? clamp(LL.kw || 0) : 0;
   if (kk === 4 && kw > 0) { fishShape(Q, LL, out); LL._fish = out.fish; }
   for (let i = 0; i < SAMP; i++) {

@@ -969,7 +969,7 @@ function shapeOf(Q, j, out) {
   const lz = -j * Q.layerDepth, LL = Q.L[j] || {}, lsc = LL.sc ?? 1, lox = LL.ox || 0, loy = LL.oy || 0;
   const lr = LL.rot || 0, lc = Math.cos(lr), ls = Math.sin(lr);
   const pv = (LL.cr || 0) * (ak >= Math.PI ? cy : 0), pvx = -pv * Math.sin(Q.spin), pvy = pv * Math.cos(Q.spin);   // 閉じた形は、形の中心のまわりに回す（背中合わせ→六芒星）
-  const sph = Q.sph || 0, sForm = Q.sphF || 0, sT = Q.sphTurns || 10, SR = 0.55;
+  const sfw = clamp(LL.sfw || 0), sph = Q.sph || 0, sForm = (Q.sphF || 0) + ((LL.sF || 0) - (Q.sphF || 0)) * sfw, sT = (Q.sphTurns || 10) + ((LL.sT || 10) - (Q.sphTurns || 10)) * sfw, SR = 0.55;   // sfw：このレイヤーだけ、自分の筒・球の形をたもつ（望遠鏡の筒をくぐる間に、星が球になる）
   const kk = LL.k || 0, kw = kk ? clamp(LL.kw || 0) : 0;
   if (kk === 4 && kw > 0) { fishShape(Q, LL, out); LL._fish = out.fish; }
   for (let i = 0; i < SAMP; i++) {
@@ -1399,10 +1399,10 @@ function readCurve() {
 
 // 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
 const REC = new URLSearchParams(location.search).has('rec');
-const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [20.75, 'drop'], [21, 'drop'], [23, 'outro'], [24, 'outro'], [25, 'recCam'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡は、のぞきこむのに3拍・中を通るのに1拍。五角形は小節21から2小節かけて土星の星に）
-const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 20.75: ['telescope', 1], 21: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
+const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [20.75, 'drop'], [22, 'drop'], [23, 'outro'], [24, 'outro'], [25, 'recCam'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡は、のぞきこむのに3拍・中を通るのに1拍。五角形は小節21から2小節かけて土星の星に）
+const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 20.75: ['telescope', 1], 22: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
 const REC_SHAPE = { 3: { kap: Math.PI, poly: 0, yawK: 0, yawSpd: 0, yawAmp: 0.08 } };   // 地平線 → 円（正面のまま）
-const REC_LEAD = { 20.75: 0.75, 21: 0.25, 23: 2 }, REC_TAIL = { 27: 1 };
+const REC_LEAD = { 20.75: 0.75, 22: 1.25, 23: 1 }, REC_TAIL = { 27: 1 };
 const REC_WIN = { 3: { shape: [0, 1], cam: [0, 1], lock: [0, 1] }, 24: { cam: [0, 1], lock: [0, 1] }, 25: { cam: [0, 1], lock: [0, 1] } };
 const REC_CAM = { 25: W => Object.assign(W.v, { yawK: W.v.yawK - 1.4, zoom: 0.95, pitch: 0.55 }) };   // 土星：正面へもどりながら引いて上から（土星の前と同じ向きにもどるので、山脈では回りこまない）   // 地平線 → 円は、1小節まるごと使ってなめらかに丸まる   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
 const REC_SEED = 7;
@@ -1744,7 +1744,7 @@ function posterV() {
     zoom: 1, pitch: 0.017, fov: 26, yawK: 0, yawAmp: 0, rollK: 0, yawSpd: 0, rollSpd: 0, tx: 0, ty: 0, tz: 0, fly: 0, flyD: 1, spinK: 0, spinSpd: 0,
   };
 }
-const L0 = { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, k: 0, kw: 0, kp1: 0, kp2: 0, n: 0, rs: 0, rw: 0, tp: 0, bs: 0, cr: 0, wd: 1, yr: 0 };   // yr：90度まわした向き（グリッド）   // cr：回転の中心を形の中心に   // k: レイヤーごとの形（1 傘・2 足・3 輪・4 魚）
+const L0 = { ox: 0, oy: 0, sc: 1, rot: 0, us: 0, k: 0, kw: 0, kp1: 0, kp2: 0, n: 0, rs: 0, rw: 0, tp: 0, bs: 0, cr: 0, wd: 1, yr: 0, sfw: 0 };   // yr：90度まわした向き（グリッド）   // cr：回転の中心を形の中心に   // k: レイヤーごとの形（1 傘・2 足・3 輪・4 魚）
 const POSTER_L = () => [{ a: 1, p: 0, h: 1, m: 0, ...L0 }, { a: 0, p: 1, h: 1, m: 2, ...L0 }, { a: 0, p: 3, h: 1, m: 1, ...L0 }];
 const nLayers = W => W.L.filter(L => L.a > 0.5).length;
 function fixPals(W, M) {   // 明るい背景に白・アイス、暗い背景に墨は使わない
@@ -1875,9 +1875,14 @@ const FEATURES = {
     Object.assign(W.v, { pitch: -Math.PI / 2, yawAmp: 0, yawSpd: 0, zoom: 1, fov: 54, camLive: 0, spinSpd: W.v.spinSpd * 0.4, tx: 0, ty: 0, tz: 0, fitK: 1, fitW: 0.62, fitH: 0.62, fitCy: 0.1, fitT: 1.2 });   // fitT：縦長では少し引く（星が横にはみ出さないように）
     W.lock = { roll: 0 }; W.lockTall = null; W.lookIn = true;
     W.L[0].a = 1; W.L[1] = { ...W.L[1], a: 0 }; W.L[2] = { a: 1, p: pick(r, [6, 4, 2]), h: 1.15, m: 1, ...L0, k: 8, kw: 1, kp1: 0.4, kp2: 0.78, n: 150, rs: sgn(r) * 0.12, rw: 1 };
+    if (REC) W.L[0] = { ...W.L[0], sfw: 1, sF: W.v.sphF, sT: W.v.sphTurns };   // 収録用：筒は自分の形をもつ（次の段で、くぐる間に星だけが球になる）
   }, (W, r) => {   // 筒の中を通りぬけて、奥の星の前へ（筒はカメラのうしろへ流れていく）。次の形は、この星から変わる（wp の lsrc）
     W.v.fitCy = 0; W.thru = true;   // 星はまん中へ（次の形がその場で生まれ、カメラが形の中に入らないように）。カメラは星と一緒に動く
     W.L[0] = { ...W.L[0], oy: TELE_PASS }; W.L[2] = { ...W.L[2], kp2: 0.001 };   // 0 だと星の高さがきまりの値（-0.86）になるので
+    if (REC) {   // 収録用：筒をくぐっている間に、奥の五角形が球（土星の星）になっていく。筒はレイヤー2へ移り、自分の形のままうしろへ
+      W.L = [{ ...W.L[2], k: 0, kw: 0, kp2: 0.78, rs: 0, rw: 0, sfw: 0 }, W.L[1], { ...W.L[0], oy: -2.9 }]; W.lsrc = [2, 1, 0];
+      Object.assign(W.v, { sphF: 0, sphTurns: 14, fitW: 0.85, fitH: 0.85 }); W.vFrom = { sphTurns: 1 }; W.thru = false; W.recDive = true;   // 少し引いて、ゆっくりくぐる
+    }
   }],
   aurora: [(W, r) => {   // オーロラ：夜空にうねる帯から、光の柱がゆらめくカーテン
     Object.assign(W.v, { kap: 0, poly: 0, sph: 0, mirror: 1, dual: 0, bar: 0.95, count: 150, ...STYLES.beam, width: 0.55, taper: 0, base: 0.12, spine: 0, peak: 0, echo: 0, cap: 0,
@@ -2130,7 +2135,8 @@ function wp(i) {
   } else {
     const P = wp(i - 1); [W] = [copyWP(P)]; W.r = r; W.touched = new Set(); W.mood = mood;
     // 望遠鏡のあと：奥の星（レイヤー2）が、そのまま次の形（レイヤー0）に変わる。通りぬけた筒（レイヤー0）はレイヤー2へ移して消す
-    if (P.feature === 'telescope' && P.fstep === FEATURES.telescope.length - 1 && mood !== 'dropCam' && !(FP[bar] && FP[bar][0] === 'telescope')) {
+    if (REC && P.recDive && mood !== 'dropCam') W.lhide = [2];   // 収録用：くぐりぬけた筒は、もうカメラのうしろ
+    else if (P.feature === 'telescope' && P.fstep === FEATURES.telescope.length - 1 && mood !== 'dropCam' && !(FP[bar] && FP[bar][0] === 'telescope')) {
       W.L = [{ ...P.L[2] }, { ...P.L[1] }, { ...P.L[0] }]; W.lsrc = [2, 1, 0];
     }
     const [s, e0] = spanOf(i), e = Math.min(e0, spanOf(i + 1)[0] - 0.02);
@@ -2182,7 +2188,8 @@ function wp(i) {
       stagger(W, P, order, r, 0.5);
       if (W.winAll === 'layers-long') W.win.layers = [0, 1];   // 噛み合わせは、通り抜ける動きをゆっくり見せる
       if (W.lookIn) { W.win.cam = W.win.lock = [0, 1]; W.win.layers = [0.45, 0.95]; W.win.shape = [0.15, 0.8]; }   // 望遠鏡：はじめから終わりまでかけて、急に速くならずにのぞきこむ
-      if (W.thru) { W.win.cam = W.win.lock = W.win.layers = [0, 1]; }   // 望遠鏡の中を通る：星とカメラが一緒に進み、筒だけがうしろへ流れる
+      if (W.thru) { W.win.cam = W.win.lock = W.win.layers = [0, 1]; }
+      if (W.recDive) { W.win.cam = W.win.lock = [0, 1]; W.win.layers = [0, 1]; W.win.shape = [0.3, 1]; }   // 収録用：筒をゆっくりくぐりながら星がほどけ、後半で巻きが増えて球に   // 望遠鏡の中を通る：星とカメラが一緒に進み、筒だけがうしろへ流れる
     } else {   // 基本の変化
       const M = moodOf(mood), order = [];
       W.v.camLive = M.camLive;
@@ -2271,7 +2278,7 @@ function wp(i) {
     }
   }
   if (REC && i > 0 && REC_WIN[bar]) Object.assign(W.win, REC_WIN[bar]);
-  if (W.lsrc) {   // 通りぬけた筒は、カメラのうしろで消える。カメラが先に引いて回りこみ、星はそのあとで次の形へ（形の中にカメラが入らないように）
+  if (W.lsrc && !W.recDive) {   // 通りぬけた筒は、カメラのうしろで消える。カメラが先に引いて回りこみ、星はそのあとで次の形へ（形の中にカメラが入らないように）
     W.L[2] = { ...W.L[2], a: 0, oy: TELE_PASS }; W.lhide = [2];   // 筒はもうカメラのうしろ：はじめから消しておく（カメラの枠にも入れない）
     W.win.cam = W.win.lock = [0, 0.7]; W.win.layers = [0.08, 0.6]; W.win.shape = [0.4, 1];
     if (REC) { W.win.cam = W.win.lock = [0, 0.6]; W.win.layers = [0, 0.45]; W.win.shape = [0.25, 0.8]; }   // 収録用：通りぬけたらすぐ変わり始める
@@ -2317,7 +2324,7 @@ function blend(F, B, c) {   // F（始まりの状態）から B（目標点）�
   const xc = ex('color'), xL = ex('layers');
   const bg = { sky: [0, 1, 2].map(k => mixC3(F.bg.sky[k], T.bg.sky[k], xc)), gnd: [0, 1].map(k => mixC3(F.bg.gnd[k], T.bg.gnd[k], xc)), ink: mixC3(F.bg.ink, T.bg.ink, xc), cap: mixC3(F.bg.cap, T.bg.cap, xc) };
   const L = T.L.map((Lb, j) => { const La0 = F.L[B.lsrc ? B.lsrc[j] : j], La = B.lhide && B.lhide.includes(j) ? { ...La0, a: 0 } : La0, o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
-    for (const k of ['a', 'h', 'ox', 'oy', 'sc', 'rot', 'us', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr']) o[k] = lerp(La[k] ?? 0, Lb[k] ?? 0, xL);
+    for (const k of ['a', 'h', 'ox', 'oy', 'sc', 'rot', 'us', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr', 'sfw', 'sF', 'sT']) o[k] = lerp(La[k] ?? 0, Lb[k] ?? 0, xL);
     // レイヤーごとの形：ちがう形どうしは、いったん基本の形をとおってから
     const ka = La.kw > 0 ? La.k || 0 : 0, kb = Lb.kw > 0 ? Lb.k || 0 : 0, wa = ka ? La.kw : 0, wb = kb ? Lb.kw : 0;
     if (ka && kb && ka !== kb) { const h = xL < 0.5; o.k = h ? ka : kb; o.kw = h ? wa * (1 - 2 * xL) : wb * (2 * xL - 1); o.kp1 = h ? La.kp1 : Lb.kp1; o.kp2 = h ? La.kp2 : Lb.kp2; }
