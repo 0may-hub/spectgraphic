@@ -1399,11 +1399,12 @@ function readCurve() {
 
 // 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
 const REC = new URLSearchParams(location.search).has('rec');
-const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [20.75, 'drop'], [21, 'drop'], [23, 'outro'], [24, 'outro'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡は、のぞきこむのに3拍・中を通るのに1拍。五角形は小節21から2小節かけて土星の星に）
+const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [20.75, 'drop'], [21, 'drop'], [23, 'outro'], [24, 'outro'], [25, 'recCam'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡は、のぞきこむのに3拍・中を通るのに1拍。五角形は小節21から2小節かけて土星の星に）
 const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 20.75: ['telescope', 1], 21: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
 const REC_SHAPE = { 3: { kap: Math.PI, poly: 0, yawK: 0, yawSpd: 0, yawAmp: 0.08 } };   // 地平線 → 円（正面のまま）
 const REC_LEAD = { 20.75: 0.75, 21: 0.25, 23: 2 }, REC_TAIL = { 27: 1 };
-const REC_WIN = { 3: { shape: [0, 1], cam: [0, 1], lock: [0, 1] }, 24: { cam: [0, 1], lock: [0, 1] } };   // 地平線 → 円は、1小節まるごと使ってなめらかに丸まる   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
+const REC_WIN = { 3: { shape: [0, 1], cam: [0, 1], lock: [0, 1] }, 24: { cam: [0, 1], lock: [0, 1] }, 25: { cam: [0, 1], lock: [0, 1] } };
+const REC_CAM = { 25: W => Object.assign(W.v, { yawK: W.v.yawK - 1.4, zoom: 0.95, pitch: 0.55 }) };   // 土星：正面へもどりながら引いて上から（土星の前と同じ向きにもどるので、山脈では回りこまない）   // 地平線 → 円は、1小節まるごと使ってなめらかに丸まる   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -2015,9 +2016,9 @@ const FEATURES = {
     W.lock = { roll: 0 };
     W.L = [{ a: 1, p: P_SATURN, h: 0.6, m: 0, ...L0 }, { a: 0, p: pick(r, [6, 4, P_SATURN]), h: 1.35, m: 2, ...L0, k: 3, kw: 1, kp1: 0.18 + r() * 0.1, kp2: 0.56, n: 220, rs: sgn(r) * 0.16, rw: 1 }, { ...W.L[2], a: 0, ...L0 }];
     [W.bgKind, W.bg] = darkBg(r);
-    if (REC) { Object.assign(W.v, { yawK: -1.2, yawSpd: 0.5, yawAmp: 0.3, pitch: 0.05, zoom: 1.08 }); W.lock = { roll: 0 }; }   // 収録用：横から低く見て、次で大きく回りこみながら上へ
+    if (REC) { Object.assign(W.v, { yawK: W.v.yawK - 1.2, yawSpd: 0, yawAmp: 0.08, pitch: 0.05, zoom: 1.08, camLive: 0.3 }); W.lock = { roll: 0 }; }   // 収録用：星になりながら、横へ回りこんで低く
   }, (W, r) => { W.L[1].a = 1; W.L[1].kp2 = 0.92 + r() * 0.1; W.v.zoom = 0.95; W.v.yawAmp = 0.5; W.v.pitch = 0.22 + r() * 0.12; W.winAll = 'layers-long';
-    if (REC) { Object.assign(W.v, { yawK: 0.05, yawSpd: 0.6, yawAmp: 0.35, pitch: 0.5, zoom: 0.92 }); W.lock = { roll: 0 }; }   // 収録用：輪が広がるあいだに、カメラが横から上へ大きく回りこむ
+    if (REC) { Object.assign(W.v, { yawK: W.v.yawK + 2.6, yawSpd: 0, yawAmp: 0.08, pitch: 0.15, zoom: 1.75, camLive: 0.3 }); W.lock = { roll: 0 }; }   // 収録用：輪が広がるあいだに、ぐっと近づきながら反対側へ大きく回りこむ
   }],
 };
 // 魚の派生（それぞれ20%）：1小節目はふつうの魚、そのあと発達する
@@ -2155,6 +2156,9 @@ function wp(i) {
       const fs = (motifAbs(i) - lead - s) / (e - s), fe = (motifAbs(i) + 0.02 - s) / (e - s);
       W.win.cam = [fs, fe]; W.win.lock = [fs, fe];
       W.lock = { yaw: 0, roll: 0, spin: 0, twPh: 0, coilPh: 0 }; W.motifT = motifAbs(i); W.scene = 'cons'; W.cons = id;
+    } else if (mood === 'recCam') {   // 収録用：形はそのままで、カメラだけ決まった動き
+      W.feature = P.feature; W.fstep = P.fstep; W.lockTall = P.lockTall; W.tallSwap = P.tallSwap;
+      REC_CAM[bar](W); stagger(W, P, ['cam'], r, 0);
     } else if (mood === 'dropCam') {   // サビの間の小節：カメラだけ動く（特徴的なグラフィックの間はそのまま）
       W.feature = P.feature; W.fstep = P.fstep; W.flavor = P.flavor; W.lockTall = P.lockTall; W.tallSwap = P.tallSwap; W.carryOut = P.carryOut; W.carried = P.carried;
       W.baran = P.baran;
