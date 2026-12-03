@@ -507,7 +507,7 @@ const FEATURES = {
   tunnel: [(W, r) => {   // 輪の中を進む：過去の輪が手前に流れてくる
     const v = W.v; Object.assign(v, { kap: sgn(r) * PI, poly: r() < 0.4 ? 1 : 0, sides: pick(r, [5, 6, 8]), trail: 1, trailDir: -1, trailDz: 0.1 + r() * 0.06, fly: 1, mirror: r() < 0.5 ? 1 : 0, dual: 0,
       fov: 58 + r() * 14, yawAmp: 0, pitch: 0, rollSpd: sgn(r) * (0.1 + r() * 0.3), echo: 0, camLive: 0.6 });
-    if (REC) v.rollSpd = 0;   // 収録用：回転させない（次の富士山がひっくり返らないように）
+    if (REC) { v.rollSpd = 0; v.sea = 0; W.bgKind = 'paper'; W.bg = BGK.paper(); }   // 収録用：回転させない（次の富士山がひっくり返らないように）。背景は紙
     v.flyD = TMAX * v.trailDz * (0.35 + r() * 0.3); v.width = Math.min(v.width, 0.45); v.bar = Math.min(v.bar, 0.75);
     W.lock = { yaw: 0 }; W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; });
   }],
