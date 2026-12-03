@@ -1,9 +1,9 @@
 // 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
 const REC = new URLSearchParams(location.search).has('rec');
-const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21, 'drop'], [21.5, 'drop'], [23, 'outro'], [24, 'outro'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡の中を通るところだけ半小節）
-const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21: ['telescope', 1], 21.5: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
+const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [20.75, 'drop'], [21, 'drop'], [23, 'outro'], [24, 'outro'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡は、のぞきこむのに3拍・中を通るのに1拍。五角形は小節21から2小節かけて土星の星に）
+const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 20.75: ['telescope', 1], 21: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
 const REC_SHAPE = { 3: { kap: Math.PI, poly: 0, yawK: 0, yawSpd: 0, yawAmp: 0.08 } };   // 地平線 → 円（正面のまま）
-const REC_LEAD = { 21.5: 0.5, 23: 1.5 }, REC_TAIL = { 27: 1 };   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
+const REC_LEAD = { 20.75: 0.75, 21: 0.25, 23: 2 }, REC_TAIL = { 27: 1 };   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -506,6 +506,7 @@ const FEATURES = {
   tunnel: [(W, r) => {   // 輪の中を進む：過去の輪が手前に流れてくる
     const v = W.v; Object.assign(v, { kap: sgn(r) * PI, poly: r() < 0.4 ? 1 : 0, sides: pick(r, [5, 6, 8]), trail: 1, trailDir: -1, trailDz: 0.1 + r() * 0.06, fly: 1, mirror: r() < 0.5 ? 1 : 0, dual: 0,
       fov: 58 + r() * 14, yawAmp: 0, pitch: 0, rollSpd: sgn(r) * (0.1 + r() * 0.3), echo: 0, camLive: 0.6 });
+    if (REC) v.rollSpd = 0;   // 収録用：回転させない（次の富士山がひっくり返らないように）
     v.flyD = TMAX * v.trailDz * (0.35 + r() * 0.3); v.width = Math.min(v.width, 0.45); v.bar = Math.min(v.bar, 0.75);
     W.lock = { yaw: 0 }; W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; });
   }],
@@ -865,6 +866,7 @@ function wp(i) {
   if (W.lsrc) {   // 通りぬけた筒は、カメラのうしろで消える。カメラが先に引いて回りこみ、星はそのあとで次の形へ（形の中にカメラが入らないように）
     W.L[2] = { ...W.L[2], a: 0, oy: TELE_PASS }; W.lhide = [2];   // 筒はもうカメラのうしろ：はじめから消しておく（カメラの枠にも入れない）
     W.win.cam = W.win.lock = [0, 0.7]; W.win.layers = [0.08, 0.6]; W.win.shape = [0.4, 1];
+    if (REC) { W.win.cam = W.win.lock = [0, 0.6]; W.win.layers = [0, 0.45]; W.win.shape = [0.25, 0.8]; }   // 収録用：通りぬけたらすぐ変わり始める
     W.vFrom = { sphTurns: 1 };   // 星（1周）はまず1巻きのらせんになり、そのあと巻きが増えて次の形へ（ぐちゃっと伸びないように）。この時は星しか見えていないので、巻き数をそろえなおしても見た目は変わらない
   }
   W.tBar = t; delete W.r; delete W.touched;
