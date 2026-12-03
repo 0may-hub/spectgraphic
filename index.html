@@ -1403,7 +1403,7 @@ const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'v
 const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 20.75: ['telescope', 1], 21: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
 const REC_SHAPE = { 3: { kap: Math.PI, poly: 0, yawK: 0, yawSpd: 0, yawAmp: 0.08 } };   // 地平線 → 円（正面のまま）
 const REC_LEAD = { 20.75: 0.75, 21: 0.25, 23: 2 }, REC_TAIL = { 27: 1 };
-const REC_WIN = { 3: { shape: [0, 1], cam: [0, 1], lock: [0, 1] } };   // 地平線 → 円は、1小節まるごと使ってなめらかに丸まる   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
+const REC_WIN = { 3: { shape: [0, 1], cam: [0, 1], lock: [0, 1] }, 24: { cam: [0, 1], lock: [0, 1] } };   // 地平線 → 円は、1小節まるごと使ってなめらかに丸まる   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -2015,7 +2015,10 @@ const FEATURES = {
     W.lock = { roll: 0 };
     W.L = [{ a: 1, p: P_SATURN, h: 0.6, m: 0, ...L0 }, { a: 0, p: pick(r, [6, 4, P_SATURN]), h: 1.35, m: 2, ...L0, k: 3, kw: 1, kp1: 0.18 + r() * 0.1, kp2: 0.56, n: 220, rs: sgn(r) * 0.16, rw: 1 }, { ...W.L[2], a: 0, ...L0 }];
     [W.bgKind, W.bg] = darkBg(r);
-  }, (W, r) => { W.L[1].a = 1; W.L[1].kp2 = 0.92 + r() * 0.1; W.v.zoom = 0.95; W.v.yawAmp = 0.5; W.v.pitch = 0.22 + r() * 0.12; W.winAll = 'layers-long'; }],
+    if (REC) { Object.assign(W.v, { yawK: -1.2, yawSpd: 0.5, yawAmp: 0.3, pitch: 0.05, zoom: 1.08 }); W.lock = { roll: 0 }; }   // 収録用：横から低く見て、次で大きく回りこみながら上へ
+  }, (W, r) => { W.L[1].a = 1; W.L[1].kp2 = 0.92 + r() * 0.1; W.v.zoom = 0.95; W.v.yawAmp = 0.5; W.v.pitch = 0.22 + r() * 0.12; W.winAll = 'layers-long';
+    if (REC) { Object.assign(W.v, { yawK: 0.05, yawSpd: 0.6, yawAmp: 0.35, pitch: 0.5, zoom: 0.92 }); W.lock = { roll: 0 }; }   // 収録用：輪が広がるあいだに、カメラが横から上へ大きく回りこむ
+  }],
 };
 // 魚の派生（それぞれ20%）：1小節目はふつうの魚、そのあと発達する
 FEATURES.sailfish = [(W, r) => { FEATURES.fish[0](W, r); W.L[0].kp2 = 1; }, (W, r) => { FEATURES.fish[1](W, r); W.L[0].kp1 = 1; W.L[0].p = P_SAIL; W.v.zoom = 0.95; }];
