@@ -1,9 +1,9 @@
 // 収録用（?rec=1）：変化のしかたが決まった流れを、16:9の枠で1周（60秒）だけ流す
 const REC = new URLSearchParams(location.search).has('rec');
-const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21, 'drop'], [22, 'drop'], [23, 'outro'], [24, 'outro'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう
-const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21: ['telescope', 1], 22: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
-const REC_SHAPE = { 3: { kap: Math.PI, poly: 0, yawK: 0, yawSpd: 0, yawAmp: 0.08 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円、ブレイクは三角形
-const REC_LEAD = {};   // 変わり始めるのは、そろう小節の頭の何小節前か（ふつうは1小節前から、ゆっくり）
+const REC_PLAN = [[0, 'intro'], [3, 'intro'], [5, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21, 'drop'], [21.5, 'drop'], [23, 'outro'], [24, 'outro'], [26, 'outro'], [27, 'outro']];   // 変化はどれも1小節かけて、小節の頭でそろう（望遠鏡の中を通るところだけ半小節）
+const REC_FP = { 5: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 10: ['torus', 0], 12: ['tunnel', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21: ['telescope', 1], 21.5: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 26: ['terrain', 0], 27: ['terrain', 1] };   // オーロラ → DNA → 輪の螺旋 → トンネル、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
+const REC_SHAPE = { 3: { kap: Math.PI, poly: 0, yawK: 0, yawSpd: 0, yawAmp: 0.08 } };   // 地平線 → 円（正面のまま）
+const REC_LEAD = { 21.5: 0.5, 23: 1.5 }, REC_TAIL = { 27: 1 };   // 変わり始めるのは小節の頭の何小節前か（ふつうは1小節）。TAIL：頭のあとも何小節かけてゆっくり動くか（最後の山脈のカメラ）
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -520,7 +520,7 @@ const FEATURES = {
   }, (W, r) => {
     const v = W.v;
     if (v.runNx) { W.run = true; W.runD = 0.82 * 44 * v.trailDz; Object.assign(v, { pitch: 0.1 + r() * 0.08, zoom: 1.5, fov: 50, yawAmp: 0.05, yawSpd: 0, camLive: 0.25, tz: 0 }); }   // 低く構えて、奥へ
-    if (v.runNx && REC) { W.runD = 0.42 * 44 * v.trailDz; Object.assign(v, { tz: -0.45 * 44 * v.trailDz, yawAmp: 0, camLive: 0.15 }); }   // 収録用：全体の位置から、そのまま降りながら奥へ（うしろへもどらない。回りこまない）
+    if (v.runNx && REC) { W.runD = 0.3 * 44 * v.trailDz; Object.assign(v, { tz: -0.45 * 44 * v.trailDz, zoom: 1.35, yawAmp: 0, camLive: 0.15 }); }   // 収録用：全体の位置から、そのまま降りながら奥へ（うしろへもどらない。回りこまない）
     else Object.assign(v, { pitch: Math.max(0.3, v.pitch - 0.15 - r() * 0.15), zoom: v.zoom * (1.08 + r() * 0.12) });   // 少し低く、少し寄る
   }],
   grid: [(W, r) => {   // グリッド：山脈を90度まわして、もう1つの山脈と重ねた正方形
@@ -535,7 +535,7 @@ const FEATURES = {
     const v = W.v; Object.assign(v, { kap: PI, poly: 0, coilR: 0.12 + r() * 0.06, coilTurns: 5 + Math.floor(r() * 5), radial: 1, radSign: sgn(r), coilSpd: sgn(r) * (0.4 + r() * 0.4), strand: PI,
       bar: 0.45 + r() * 0.15, count: 50 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0, echo: 0, pitch: 0.4 + r() * 0.4, zoom: 1, yawAmp: 0.6, yawSpd: 0.3, camLive: 0.8 });
     Object.assign(v, STYLES[pick(r, ['thin', 'dot', 'bar'])]); v.width = Math.min(v.width, 0.45);
-    W.L.forEach((L, j) => { L.a = j < (r() < 0.5 ? 2 : 1) ? 1 : 0; });
+    const nL = r() < 0.5 ? 2 : 1; W.L.forEach((L, j) => { L.a = j < (REC ? 2 : nL) ? 1 : 0; });   // 収録用：スペクトラム2つ
   }],
   sensu: [(W, r) => {   // 扇：とじた扇から（細い扇形）
     Object.assign(W.v, { kap: 0.55, poly: 0, sph: 0, mirror: 1, dual: 0, bar: 0.85, count: 64, ...STYLES.bar, width: 0.8, taper: 0, base: 0.75, spine: 1, peak: 0, echo: 0, cap: 0,
@@ -707,7 +707,7 @@ function spanOf(i) {
   if (SG.fast.includes(bar) && i > 0) { s = t - SG.fastLead; e = t + 0.45 * BAR; }   // 形の音が消えてから一気に
   if (mood === 'poster' || mood === 'cons') e = motifAbs(i) + 0.05;          // カメラは、形の音と同時に正面へ
   if (REC && pmod(i) === 0 && i > 0) { s = t; e = t + 0.5; }   // 収録用：1周の終わりまで、山脈を駆け抜けたまま
-  else if (REC && i > 0 && mood !== 'poster' && !SG.fast.includes(bar)) { s = t - (REC_LEAD[bar] ?? 1) * BAR; e = t; }   // 収録用：1小節前から変わり、小節の頭でぴったりそろう
+  else if (REC && i > 0 && mood !== 'poster' && !SG.fast.includes(bar)) { s = t - (REC_LEAD[bar] ?? 1) * BAR; e = t + (REC_TAIL[bar] ?? 0) * BAR; }   // 収録用：1小節前から変わり、小節の頭でぴったりそろう
   return [s, e];
 }
 const LKEYS = ['a', 'h', 'm', 'ox', 'oy', 'sc', 'rot', 'us', 'k', 'kw', 'kp1', 'kp2', 'n', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr'];
