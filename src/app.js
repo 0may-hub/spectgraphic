@@ -3,7 +3,7 @@ const REC = new URLSearchParams(location.search).has('rec');
 const REC_PLAN = [[0, 'intro'], [2, 'intro'], [4, 'verse'], [6, 'verse'], [8, 'verse'], [10, 'verse'], [12, 'break'], [14, 'poster'], [16, 'drop'], [18, 'drop'], [20, 'drop'], [21, 'drop'], [22, 'drop'], [23, 'outro'], [24, 'outro'], [25, 'outro'], [26, 'outro']];   // 変化はどれも小節の頭でそろう
 const REC_FP = { 4: ['aurora', 0], 6: ['aurora', 1], 8: ['dna', 0], 16: ['hanabi', 0], 18: ['hanabi', 1], 20: ['telescope', 0], 21: ['telescope', 1], 22: ['telescope', 2], 23: ['saturn', 0], 24: ['saturn', 1], 25: ['terrain', 0], 26: ['terrain', 1] };   // オーロラ → DNA、サビは花火 → 望遠鏡（中を通って、奥の星が土星に）、アウトロは土星 → 山脈（全体を見せてから奥へ）
 const REC_SHAPE = { 2: { kap: Math.PI, poly: 0 }, 10: { kap: Math.PI, poly: 1, sides: 4, polyRot: Math.PI / 4 }, 12: { kap: Math.PI, poly: 1, sides: 3, polyRot: 0 } };   // 地平線 → 円、Aメロ後半は四角形、ブレイクは三角形
-const REC_LEAD = { 22: 1 };   // 変わり始めるのは、そろう小節の頭の何小節前か（ふつうは2拍前。望遠鏡の中を通るところだけ1小節かけて）
+const REC_LEAD = {};   // 変わり始めるのは、そろう小節の頭の何小節前か（ふつうは1小節前から、ゆっくり）
 const REC_SEED = 7;
 // =====================================================
 //  曲（3曲）の構成。どれも112BPM・28小節（60秒）で拍がそろっているので、小節の頭で切れ目なく切りかえられる
@@ -702,7 +702,7 @@ function spanOf(i) {
   if (SG.fast.includes(bar) && i > 0) { s = t - SG.fastLead; e = t + 0.45 * BAR; }   // 形の音が消えてから一気に
   if (mood === 'poster' || mood === 'cons') e = motifAbs(i) + 0.05;          // カメラは、形の音と同時に正面へ
   if (REC && pmod(i) === 0 && i > 0) { s = t; e = t + 0.5; }   // 収録用：1周の終わりまで、山脈を駆け抜けたまま
-  else if (REC && i > 0 && mood !== 'poster' && !SG.fast.includes(bar)) { s = t - (REC_LEAD[bar] ?? 0.5) * BAR; e = t; }   // 収録用：小節の頭の2拍前から変わり、頭でぴったりそろう
+  else if (REC && i > 0 && mood !== 'poster' && !SG.fast.includes(bar)) { s = t - (REC_LEAD[bar] ?? 1) * BAR; e = t; }   // 収録用：1小節前から変わり、小節の頭でぴったりそろう
   return [s, e];
 }
 const LKEYS = ['a', 'h', 'm', 'ox', 'oy', 'sc', 'rot', 'us', 'k', 'kw', 'kp1', 'kp2', 'n', 'rs', 'rw', 'tp', 'bs', 'cr', 'yr'];
@@ -859,7 +859,8 @@ function wp(i) {
   }
   if (W.lsrc) {   // 通りぬけた筒は、カメラのうしろで消える。カメラが先に引いて回りこみ、星はそのあとで次の形へ（形の中にカメラが入らないように）
     W.L[2] = { ...W.L[2], a: 0, oy: TELE_PASS }; W.lhide = [2];   // 筒はもうカメラのうしろ：はじめから消しておく（カメラの枠にも入れない）
-    W.win.cam = W.win.lock = [0, 0.7]; W.win.layers = [0.25, 1]; if (W.win.shape) W.win.shape = [0.25, 1];
+    W.win.cam = W.win.lock = [0, 0.7]; W.win.layers = [0.08, 0.6]; W.win.shape = [0.4, 1];
+    W.vFrom = { sphTurns: 1 };   // 星（1周）はまず1巻きのらせんになり、そのあと巻きが増えて次の形へ（ぐちゃっと伸びないように）。この時は星しか見えていないので、巻き数をそろえなおしても見た目は変わらない
   }
   W.tBar = t; delete W.r; delete W.touched;
   WPS.set(i, W);
@@ -895,8 +896,9 @@ function stateOf(W) {   // 目標点を、混ぜやすい形（色はRGB）に
 function blend(F, B, c) {   // F（始まりの状態）から B（目標点）へ、時刻 c での状態
   const span = Math.max(1e-3, B.e - B.s), T = stateOf(B);
   const ex = g => { const w = B.win[g]; if (!w || F === T) return 1; const s = B.s + w[0] * span, e = B.s + w[1] * span; return ease((c - s) / Math.max(1e-3, e - s)); };
-  const v = {}; for (const g in GROUPS) { const x = ex(g); for (const p of GROUPS[g]) v[p] = lerp(F.v[p] ?? T.v[p], T.v[p], x); }
-  v.cpN = T.v.cpW > 0 ? T.v.cpN : F.v.cpN ?? 1;   // 分裂の数は混ぜない
+  const Fv = B.vFrom ? { ...F.v, ...B.vFrom } : F.v;   // 見えていない値だけ、始まりをそろえなおす（望遠鏡の星のあと）
+  const v = {}; for (const g in GROUPS) { const x = ex(g); for (const p of GROUPS[g]) v[p] = lerp(Fv[p] ?? T.v[p], T.v[p], x); }
+  v.cpN = T.v.cpW > 0 ? T.v.cpN : Fv.cpN ?? 1;   // 分裂の数は混ぜない
   const xc = ex('color'), xL = ex('layers');
   const bg = { sky: [0, 1, 2].map(k => mixC3(F.bg.sky[k], T.bg.sky[k], xc)), gnd: [0, 1].map(k => mixC3(F.bg.gnd[k], T.bg.gnd[k], xc)), ink: mixC3(F.bg.ink, T.bg.ink, xc), cap: mixC3(F.bg.cap, T.bg.cap, xc) };
   const L = T.L.map((Lb, j) => { const La0 = F.L[B.lsrc ? B.lsrc[j] : j], La = B.lhide && B.lhide.includes(j) ? { ...La0, a: 0 } : La0, o = { m: Lb.m, mFrom: La.m, mx: La.m === Lb.m ? 0 : xL, c0: mixC3(La.c0, Lb.c0, xc), c1: mixC3(La.c1, Lb.c1, xc) };
