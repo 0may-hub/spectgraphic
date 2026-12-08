@@ -911,6 +911,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 let tc = 0, lastS = null;
 const layerAng = [0, 0, 0];
 const angFree = { yaw: 0, roll: 0, spin: 0, coilPh: 0, twPh: 0 }, angOff = { yaw: 0, roll: 0, spin: 0, coilPh: 0, twPh: 0 };
+let angC = null;   // 角度を最後に進めたときの曲の時計
 const lpos = (W, L) => curAspect === 'tall' && W.tallSwap ? { ...L, ox: (L.oy || 0) * 0.85, oy: L.ox || 0 } : L;   // 縦長では横ならびを縦ならびに
 function stateOf(W) {   // 目標点を、混ぜやすい形（色はRGB）に
   return { v: W.v, bg: { sky: W.bg.sky.map(rgb), gnd: W.bg.gnd.map(rgb), ink: rgb(W.bg.ink), cap: rgb(W.bg.cap) },
@@ -943,11 +944,13 @@ function evalQ(c, dt, live) {
   }
   const B = wp(tc), F = B.from || stateOf(tc > 0 ? wp(tc - 1) : B), S = blend(tc > 0 ? F : stateOf(B), B, c);
   const Q = { ...S.v };
+  // 回り続ける角度は、曲の時計で進める（キャプチャーで画面が一瞬止まっても、あとで「この場面へもどる」と同じ角度になる）
+  const adt = !live ? 0 : angC == null || c < angC || c - angC > 1 ? dt : c - angC; if (live) angC = c;
   // 角度：キー（裏返る・回る）＋ 回り続けるぶん。富士山などでは、いちばん近いまっすぐの向きにそろえる
   const xl = S.ex('lock');
   for (const k in ANG) {
     const [key, spd] = ANG[k];
-    if (live) angFree[k] += Q[spd] * dt;
+    if (live) angFree[k] += Q[spd] * adt;
     let a = (key ? Q[key] : 0) + (k === 'yaw' ? Q.yawAmp * Math.sin(angFree[k]) : angFree[k]) + angOff[k];
     if (B.lock && B.lock[k] !== undefined && xl > 0) {
       B.lockT = B.lockT || {}; B.lockD = B.lockD || {};
@@ -963,7 +966,7 @@ function evalQ(c, dt, live) {
   Q.bgc = S.bg; Q.piano = pianoP; Q.fx = fxArr;
   Q.L = S.L.map(l => ({ ...l, ra: MODE_ROW(l.mFrom, c), rb: MODE_ROW(l.m, c), rm: l.mx }));
   Q.L.forEach((l, j) => {   // レイヤーごとの回転（歯車・輪）。ゆっくり元にもどる
-    if (live) layerAng[j] += (l.rs || 0) * dt;
+    if (live) layerAng[j] += (l.rs || 0) * adt;
     if (l.rw >= 0.999) layerAng[j] = ((layerAng[j] + PI) % TAU + TAU) % TAU - PI;
     if (l.rw <= 1e-4 && Math.abs(l.rs || 0) < 1e-4) layerAng[j] = 0;
     l.rot = (l.rot || 0) + layerAng[j] * (l.rw || 0);
@@ -1159,7 +1162,7 @@ async function gotoScene(bp, back) {
     WPS.set(i, w);
   }
   tc = bp.tc; clockBase = bp.clock; semis = bp.semis; rate = Math.pow(2, semis / 12); pendingRate = null;
-  Object.assign(angFree, bp.ang); for (const k in angOff) angOff[k] = bp.off ? bp.off[k] || 0 : 0; (bp.lay || []).forEach((v, j) => { layerAng[j] = v; });
+  Object.assign(angFree, bp.ang); for (const k in angOff) angOff[k] = bp.off ? bp.off[k] || 0 : 0; (bp.lay || []).forEach((v, j) => { layerAng[j] = v; }); angC = bp.clock;
   motifDone.clear(); SNAPS.length = 0; buildProg();
   play();
   document.body.classList.toggle('canBack', !!backBP);
