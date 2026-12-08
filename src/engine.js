@@ -4,7 +4,7 @@
 //  どの見た目もパラメータの途中の値をとれるので、切れ目なく変形していく。
 //  画面に出す絵と保存する絵は、同じ状態を同じ方法で描いたもの（大きさだけちがう）
 // =====================================================
-const SAMP = 241;            // 形の線の細かさ
+const SAMP = 481;            // 形の線の細かさ（ドーナツを密にするため 241 → 481）
 const HIST = 220;            // 過去の山並み（時間の奥行き・残響）
 const ROWS = 4 + HIST;       // 0:いま 1:ゆっくり 2:ピーク 3:予備 4〜:過去
 const TMAX = 20;             // 時間の奥行きのコピー数（ふつう）。山脈・グリッドは Q.trailN で増やす（最大 TMAX2）
@@ -469,10 +469,12 @@ function cpLayout(n, asp, p = 1) {   // p：いちばん新しい分裂の進み
   return { s: B.s + (A.s - B.s) * e, pos, a };
 }
 const DONUT = new Map();
+const DPH = [[-0.2, Math.PI + 0.2], [2 * Math.PI - 0.2, Math.PI + 0.2], [-0.2, Math.PI / 2], [Math.PI / 2, Math.PI + 0.2]];   // ドーナツの面の範囲：0 アイシング全体・1 生地・2 アイシングの外側・3 アイシングの内側
+const donutPh = (part, u) => { const d = DPH[part] || DPH[0]; return d[0] + (d[1] - d[0]) * u; };
 function donutTh(part, T, Rm, rt) {   // ドーナツのらせん：内側の細い輪でも、棒の間隔がそろうように角度を進める
   const key = part + '|' + T.toFixed(3); let a = DONUT.get(key); if (a) return a;
   a = new Float32Array(SAMP); const w = new Float32Array(SAMP); let s = 0;
-  for (let i = 0; i < SAMP; i++) { const u = i / (SAMP - 1), ph = part ? 2 * Math.PI - 0.2 - (Math.PI - 0.4) * u : -0.2 + (Math.PI + 0.4) * u; w[i] = 1 / (Rm + rt * Math.cos(ph)); }
+  for (let i = 0; i < SAMP; i++) { const u = i / (SAMP - 1), ph = donutPh(part, u); w[i] = 1 / (Rm + rt * Math.cos(ph)); }
   for (let i = 1; i < SAMP; i++) { s += 0.5 * (w[i] + w[i - 1]); a[i] = s; }
   for (let i = 0; i < SAMP; i++) a[i] *= TAU_E * T / s;
   DONUT.set(key, a); return a;
@@ -575,8 +577,8 @@ function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さ
     o[0] = rr * c; o[1] = 0.012 * Math.sin(5 * th + tm * 0.7) * t; o[2] = rr * sn; o[3] = nx; o[4] = 0; o[5] = nz;
     o[6] = (0.3 + 0.7 * Math.pow(1 - t, 1.3)) * smooth01(0, 0.025, t) * (1 - smooth01(0.95, 1, t));
   } else if (k === 20) {   // ドーナツ：輪（トーラス）の表面をらせんでおおう。上半分はアイシング（kp1=0）、下半分は生地（kp1=1）。棒は面に垂直（上・外・内・下、すべての向き）
-    const Rm = 0.5, rt = 0.25, part = (LL.kp1 || 0) > 0.5 ? 1 : 0, T = LL.kp2 || 7, th0 = donutTh(part, T, Rm, rt);
-    const ph = part ? 2 * Math.PI - 0.2 - (Math.PI - 0.4) * u : -0.2 + (Math.PI + 0.4) * u, th = th0[i] + lr, cf = Math.cos(ph), sf = Math.sin(ph), ct = Math.cos(th), st = Math.sin(th);
+    const Rm = 0.5, rt = 0.25, part = Math.max(0, Math.min(3, Math.round(LL.kp1 || 0))), T = LL.kp2 || 7, th0 = donutTh(part, T, Rm, rt);
+    const ph = donutPh(part, u), th = th0[i] + lr, cf = Math.cos(ph), sf = Math.sin(ph), ct = Math.cos(th), st = Math.sin(th);
     o[0] = (Rm + rt * cf) * ct; o[1] = rt * sf; o[2] = (Rm + rt * cf) * st; o[3] = cf * ct; o[4] = sf; o[5] = cf * st; o[6] = smooth01(0, 0.012, u) * (1 - smooth01(0.988, 1, u));
   } else if (k === 21) {   // 波紋：水面の輪。棒は上へ（少し外へ）
     const Rr = LL.kp2 || 0.3, ph = TAU_E * u + lr, cp = Math.cos(ph), sp = Math.sin(ph), nl = Math.hypot(0.12, 1);
@@ -917,7 +919,7 @@ function engRender(E, Q, W, H, target) {
     const pts = Q.cons.pts.map(([u, sd, v]) => at(u, sd, v)), col = Q.cons.col || [0.86, 0.94, 1];
     drawSegs(E, VP, W, H, Q.cons.edges.map(([a, b]) => [pts[a], pts[b]]), col, 0.85 * ca, px * 2.2);
     const I = M4.id(), cr = [];
-    pts.forEach((p, k) => { const c = M4.xf(VP, p); if (c[2] <= 0) return; const tw = 1 + 0.25 * Math.sin((Q.time || 0) * 5 + k * 2.1), rx = 15 * px * tw * 2 / W, ry = 15 * px * tw * 2 / H;
+    pts.forEach((p, k) => { const c = M4.xf(VP, p); if (c[2] <= 0) return; const tw = (1 + 0.25 * Math.sin((Q.time || 0) * 5 + k * 2.1)) * (Q.cons.pts[k][3] || 1), rx = 15 * px * tw * 2 / W, ry = 15 * px * tw * 2 / H;   // 大きい星（織姫・彦星）は印も大きく
       cr.push([[c[0] - rx, c[1], 0], [c[0] + rx, c[1], 0]], [[c[0], c[1] - ry, 0], [c[0], c[1] + ry, 0]]); });
     drawSegs(E, I, W, H, cr, [1, 1, 1], 0.95 * ca, px * 1.3);
     drawSegs(E, I, W, H, cr.map(([a, b]) => [[(a[0] * 3 + b[0]) / 4, (a[1] * 3 + b[1]) / 4, 0], [(a[0] + b[0] * 3) / 4, (a[1] + b[1] * 3) / 4, 0]]), [1, 1, 1], ca, px * 4.6);

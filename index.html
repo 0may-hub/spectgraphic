@@ -106,6 +106,8 @@
   #zukan.detail #zkDetail { display: block; }
   #zdBack { padding: 7px 14px; font-size: 12.5px; }
   #zdReq { display: block; margin: 8px auto 0; }
+  #sShare { display: block; width: 100%; margin-top: 8px; padding: 9px 10px; font-size: 12.5px; letter-spacing: .04em; }
+  #sShare b { font-weight: 700; margin-left: 4px; }
   #zdReq[hidden] { display: none; }
   .zmodes { margin: 12px 0 4px; }
   .zmodes h3 { font-size: 12.5px; letter-spacing: .16em; font-weight: 600; margin: 4px 0 8px; display: flex; align-items: baseline; gap: 10px; }
@@ -266,6 +268,7 @@
             <button class="primary" id="sSave">保存</button>
             <button class="ghost" id="sPost">投稿</button>
           </div>
+          <button class="ghost" id="sShare">SNSでシェア <b>#SOUNDVISUAL展</b></button>
           <div id="postAsk">
             <p>この作品を「みんなの作品」ギャラリーに公開しますか？<small id="postTitle"></small><small>公開した作品は、会場やほかの人のスマホからも見られます</small></p>
             <div class="btns2"><button class="primary" id="pYes">公開する</button><button class="ghost" id="pNo">やめる</button></div>
@@ -403,7 +406,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 //  どの見た目もパラメータの途中の値をとれるので、切れ目なく変形していく。
 //  画面に出す絵と保存する絵は、同じ状態を同じ方法で描いたもの（大きさだけちがう）
 // =====================================================
-const SAMP = 241;            // 形の線の細かさ
+const SAMP = 481;            // 形の線の細かさ（ドーナツを密にするため 241 → 481）
 const HIST = 220;            // 過去の山並み（時間の奥行き・残響）
 const ROWS = 4 + HIST;       // 0:いま 1:ゆっくり 2:ピーク 3:予備 4〜:過去
 const TMAX = 20;             // 時間の奥行きのコピー数（ふつう）。山脈・グリッドは Q.trailN で増やす（最大 TMAX2）
@@ -868,10 +871,12 @@ function cpLayout(n, asp, p = 1) {   // p：いちばん新しい分裂の進み
   return { s: B.s + (A.s - B.s) * e, pos, a };
 }
 const DONUT = new Map();
+const DPH = [[-0.2, Math.PI + 0.2], [2 * Math.PI - 0.2, Math.PI + 0.2], [-0.2, Math.PI / 2], [Math.PI / 2, Math.PI + 0.2]];   // ドーナツの面の範囲：0 アイシング全体・1 生地・2 アイシングの外側・3 アイシングの内側
+const donutPh = (part, u) => { const d = DPH[part] || DPH[0]; return d[0] + (d[1] - d[0]) * u; };
 function donutTh(part, T, Rm, rt) {   // ドーナツのらせん：内側の細い輪でも、棒の間隔がそろうように角度を進める
   const key = part + '|' + T.toFixed(3); let a = DONUT.get(key); if (a) return a;
   a = new Float32Array(SAMP); const w = new Float32Array(SAMP); let s = 0;
-  for (let i = 0; i < SAMP; i++) { const u = i / (SAMP - 1), ph = part ? 2 * Math.PI - 0.2 - (Math.PI - 0.4) * u : -0.2 + (Math.PI + 0.4) * u; w[i] = 1 / (Rm + rt * Math.cos(ph)); }
+  for (let i = 0; i < SAMP; i++) { const u = i / (SAMP - 1), ph = donutPh(part, u); w[i] = 1 / (Rm + rt * Math.cos(ph)); }
   for (let i = 1; i < SAMP; i++) { s += 0.5 * (w[i] + w[i - 1]); a[i] = s; }
   for (let i = 0; i < SAMP; i++) a[i] *= TAU_E * T / s;
   DONUT.set(key, a); return a;
@@ -974,8 +979,8 @@ function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さ
     o[0] = rr * c; o[1] = 0.012 * Math.sin(5 * th + tm * 0.7) * t; o[2] = rr * sn; o[3] = nx; o[4] = 0; o[5] = nz;
     o[6] = (0.3 + 0.7 * Math.pow(1 - t, 1.3)) * smooth01(0, 0.025, t) * (1 - smooth01(0.95, 1, t));
   } else if (k === 20) {   // ドーナツ：輪（トーラス）の表面をらせんでおおう。上半分はアイシング（kp1=0）、下半分は生地（kp1=1）。棒は面に垂直（上・外・内・下、すべての向き）
-    const Rm = 0.5, rt = 0.25, part = (LL.kp1 || 0) > 0.5 ? 1 : 0, T = LL.kp2 || 7, th0 = donutTh(part, T, Rm, rt);
-    const ph = part ? 2 * Math.PI - 0.2 - (Math.PI - 0.4) * u : -0.2 + (Math.PI + 0.4) * u, th = th0[i] + lr, cf = Math.cos(ph), sf = Math.sin(ph), ct = Math.cos(th), st = Math.sin(th);
+    const Rm = 0.5, rt = 0.25, part = Math.max(0, Math.min(3, Math.round(LL.kp1 || 0))), T = LL.kp2 || 7, th0 = donutTh(part, T, Rm, rt);
+    const ph = donutPh(part, u), th = th0[i] + lr, cf = Math.cos(ph), sf = Math.sin(ph), ct = Math.cos(th), st = Math.sin(th);
     o[0] = (Rm + rt * cf) * ct; o[1] = rt * sf; o[2] = (Rm + rt * cf) * st; o[3] = cf * ct; o[4] = sf; o[5] = cf * st; o[6] = smooth01(0, 0.012, u) * (1 - smooth01(0.988, 1, u));
   } else if (k === 21) {   // 波紋：水面の輪。棒は上へ（少し外へ）
     const Rr = LL.kp2 || 0.3, ph = TAU_E * u + lr, cp = Math.cos(ph), sp = Math.sin(ph), nl = Math.hypot(0.12, 1);
@@ -1316,7 +1321,7 @@ function engRender(E, Q, W, H, target) {
     const pts = Q.cons.pts.map(([u, sd, v]) => at(u, sd, v)), col = Q.cons.col || [0.86, 0.94, 1];
     drawSegs(E, VP, W, H, Q.cons.edges.map(([a, b]) => [pts[a], pts[b]]), col, 0.85 * ca, px * 2.2);
     const I = M4.id(), cr = [];
-    pts.forEach((p, k) => { const c = M4.xf(VP, p); if (c[2] <= 0) return; const tw = 1 + 0.25 * Math.sin((Q.time || 0) * 5 + k * 2.1), rx = 15 * px * tw * 2 / W, ry = 15 * px * tw * 2 / H;
+    pts.forEach((p, k) => { const c = M4.xf(VP, p); if (c[2] <= 0) return; const tw = (1 + 0.25 * Math.sin((Q.time || 0) * 5 + k * 2.1)) * (Q.cons.pts[k][3] || 1), rx = 15 * px * tw * 2 / W, ry = 15 * px * tw * 2 / H;   // 大きい星（織姫・彦星）は印も大きく
       cr.push([[c[0] - rx, c[1], 0], [c[0] + rx, c[1], 0]], [[c[0], c[1] - ry, 0], [c[0], c[1] + ry, 0]]); });
     drawSegs(E, I, W, H, cr, [1, 1, 1], 0.95 * ca, px * 1.3);
     drawSegs(E, I, W, H, cr.map(([a, b]) => [[(a[0] * 3 + b[0]) / 4, (a[1] * 3 + b[1]) / 4, 0], [(a[0] + b[0] * 3) / 4, (a[1] + b[1] * 3) / 4, 0]]), [1, 1, 1], ca, px * 4.6);
@@ -1529,6 +1534,8 @@ const SONGS = {
 if (REC) Object.assign(SONGS.fuji, { PLAN: REC_PLAN, slots: [] });
 let SG = SONGS.fuji, BEAT = 0, BAR = 0, DUR = 0, PLAN = SG.PLAN, T = null;
 // 曲を切りかえるきっかけ：その形をキャプチャーすると、次の曲へ（次の小節の頭で、同じ位置へ）
+let haveFn = id => ZK.has(id);   // 図鑑にもうあるか（確認用に差しかえられる）
+const lack = id => !REC && !RENDER && !haveFn(id);   // まだ図鑑にないレアは、少し出やすくする（がんばれば、運がよければコンプリートできるように）
 const REQ = new Map(); let REQ_M = null;   // リクエスト（特別なモード）：目標点の番号 → 呼ばれた形 ／ 曲の場面の形
 const TRIGGERS = { fuji: { fuji_hidden: 'wa' }, wa: { 'wa:tanabata': 'hoshi' }, hoshi: { 'cons:sankaku': 'fuji' } };   // 一方通行：富士山 → 和 → 星座 → 富士山
 function setSongVars(key) { SG = SONGS[key]; BEAT = 60 / SG.BPM; BAR = BEAT * 4; DUR = BAR * SG.BARS; PLAN = SG.PLAN; T = (bar, beat = 0) => (bar * 4 + beat) * BEAT; }
@@ -1912,12 +1919,12 @@ const FEATURES = {
     Object.assign(W.v, STYLES[pick(r, ['thin', 'dot', 'beam', 'bar'])]); W.v.width = Math.min(W.v.width, 0.5);
     W.L.forEach((L, j) => { L.a = j === 0 ? 1 : 0; Object.assign(L, L0); });
   }, (W, r) => {   // 変身：つぶれる／のびる／分裂して小さくなる／形が変わる
-    const k = FORCE_SPLIT || W.reqSplit ? 'split' : pick(r, ['squash', 'stretch', 'split', 'split', 'morph']);
+    const k = FORCE_SPLIT || W.reqSplit ? 'split' : pick(r, lack('uni16') || lack('uni_split') ? ['squash', 'split', 'split', 'split', 'morph'] : ['squash', 'stretch', 'split', 'split', 'morph']);
     if (k === 'squash') { W.v.squash = 0.32 + r() * 0.1; W.v.pitch = 0.45 + r() * 0.2; }
     else if (k === 'stretch') { W.v.squash = 1.7 + r() * 0.4; W.v.zoom = 0.95; }
     else if (k === 'morph') { W.v.sphF = pick(r, [1, 2]); W.v.sphTurns = W.v.sphF > 1.5 ? 5 + r() * 3 : 8 + r() * 5; }
     else {   // 分裂：1→2→4→8→16 と2拍ごとに倍々に。どこまで増えるかは、多いほど出にくい。増えたまま次の形へ
-      const n = FORCE_SPLIT || W.reqSplit || +W8(r, { 2: 1, 4: 0.7, 8: 0.45, 16: 0.25 });
+      const n = FORCE_SPLIT || W.reqSplit || +W8(r, lack('uni16') ? { 2: 1, 4: 0.6, 8: 0.5, 16: 3 } : { 2: 1, 4: 0.7, 8: 0.45, 16: 0.25 });
       W.v.cpN = n; W.v.cpW = 1; W.v.zoom = 1; W.v.yawAmp = 0.5; W.lockTall = null; W.cpGrow = true; W.carryOut = true;
     }
   }],
@@ -1925,13 +1932,13 @@ const FEATURES = {
     spinSpd: sgn(r) * (0.35 + r() * 0.3), pitch: 0.2 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5); }],
   tornado: [(W, r) => { Object.assign(W.v, { sph: 1, sphF: 2, squash: 1, sphTurns: 5 + r() * 3, bar: 0.5 + r() * 0.2, count: 110 + Math.floor(r() * 40), spine: 1, mirror: 0, dual: 0,
     spinSpd: sgn(r) * (0.5 + r() * 0.4), pitch: 0.25 + r() * 0.3, zoom: 1.05, yawAmp: 0.3, yawSpd: 0.3, hzOff: 1, camLive: 0.8, ...STYLES[pick(r, ['thin', 'dot', 'beam'])] }); W.v.width = Math.min(W.v.width, 0.5);
-    W.v.tplain = W.reqFlavor ? 0 : FORCE_TPLAIN || REC || r() < 0.5 ? 1 : 0; },   // 半分は、ソフトクリームにならない「ふつうの竜巻」
+    W.v.tplain = W.reqFlavor ? 0 : FORCE_TPLAIN || REC || r() < (FLAVOR_KEYS.some(f => lack('cream_' + f)) ? 0.1 : 0.5) ? 1 : 0; },   // 半分は、ソフトクリームにならない「ふつうの竜巻」
   (W, r) => {   // 竜巻が、ソフトクリームに：
     if (W.v.tplain) {   // ふつうの竜巻：嵐の色で、もっと高く、速く回る
       Object.assign(W.v, { spinSpd: sgn(r) * (1.1 + r() * 0.4), sphTurns: W.v.sphTurns + 2, bar: 0.68, pitch: 0.12 + r() * 0.1, zoom: 0.98, yawAmp: 0.4 });
       W.L.forEach(L => { if (L.a > 0.3) L.p = P_STORM; }); return;
     }   // ここからソフトクリーム：格子もようのコーン＋上にいくほど細いらせんのクリーム（フレーバーごとに色）
-    const fl = W.reqFlavor || W8(r, { vanilla: 1, choco: 1, strawberry: 1, matcha: 1, mix: 1 }), mix = fl === 'mix'; W.flavor = fl; const rs = sgn(r) * (0.35 + r() * 0.25);
+    const miss = FLAVOR_KEYS.filter(f => lack('cream_' + f)), fl = W.reqFlavor || (miss.length && r() < 0.95 ? pick(r, miss) : W8(r, { vanilla: 1, choco: 1, strawberry: 1, matcha: 1, mix: 1 })), mix = fl === 'mix'; W.flavor = fl; const rs = sgn(r) * (0.35 + r() * 0.25);   // まだないフレーバーが出やすい
     Object.assign(W.v, { bar: 0.4, count: 120, ...STYLES[pick(r, ['round', 'dot', 'round'])], width: 0.8, base: 0.7, spine: 1, mirror: 0, dual: 0.6, peak: 0, cap: 0, echo: 0,
       spinSpd: 0, pitch: 0.16 + r() * 0.1, zoom: 1.02, yawAmp: 0.3, yawSpd: 0.25, hzOff: 1, camLive: 0.5 });
     W.lock = { roll: 0, spin: 0 }; W.lockTall = null;
@@ -2063,11 +2070,12 @@ const FEATURES = {
   }, (W, r) => { W.v.pitch = 0.42 + r() * 0.12; W.v.zoom = 1.06; W.v.zoomW = 0.8; W.v.yawAmp = 0.5; W.lock = { roll: 0 }; }],   // ななめから
   donut: [(W, r) => {   // ドーナツ：輪の表面をらせんでおおう棒（上・外・内・下、すべての向き）。上半分はピンクのアイシング、下半分は生地
     const rs = sgn(r) * (0.18 + r() * 0.1);
-    Object.assign(W.v, { kap: 0, poly: 0, sph: 0, mirror: 0, dual: 0, bar: 0.36, count: 150, ...STYLES[pick(r, ['thin', 'bar', 'dot'])], taper: 0.3, base: 0.12, spine: 1, peak: 0, echo: 0, cap: 0,
+    Object.assign(W.v, { kap: 0, poly: 0, sph: 0, mirror: 0, dual: 0, bar: 0.32, count: 150, ...STYLES[pick(r, ['thin', 'dot', 'thin'])], taper: 0.3, base: 0.12, spine: 1, peak: 0, echo: 0, cap: 0,
       glow: 0.8, stars: 1, floor: 0, refl: 0, grid: 0, scan: 0, ink: 0, hzOff: 1, zoom: 1, zoomW: 0.78, pitch: 0.6 + r() * 0.15, fov: 30, yawAmp: 0.3, yawSpd: 0.2, rollSpd: 0, spinSpd: 0, camLive: 0.5 });
     W.v.width = Math.min(W.v.width, 0.45);
     W.lock = { roll: 0, spin: 0, twPh: 0, coilPh: 0 };
-    W.L = [{ a: 1, p: P_ICING, h: 1, m: 0, ...L0, k: 20, kw: 1, kp1: 0, kp2: 9, n: 160, rs, rw: 1 }, { a: 1, p: P_DOUGH, h: 0.8, m: 2, ...L0, k: 20, kw: 1, kp1: 1, kp2: 8, n: 140, rs, rw: 1 }, { ...W.L[2], a: 0, ...L0 }];
+    W.L = [{ a: 1, p: P_ICING, h: 1, m: 0, ...L0, k: 20, kw: 1, kp1: 2, kp2: 10, n: 440, rs, rw: 1 }, { a: 1, p: P_ICING, h: 0.9, m: 0, ...L0, k: 20, kw: 1, kp1: 3, kp2: 8, n: 340, rs, rw: 1 },   // アイシング（外側・内側の2枚）
+      { a: 1, p: P_DOUGH, h: 0.8, m: 2, ...L0, k: 20, kw: 1, kp1: 1, kp2: 15, n: 470, rs, rw: 1 }];   // 生地
     W.bgKind = W8(r, { night: 1, black: 1, deep: 1, navy: 1, paper: 0.8, warm: 0.6 }); W.bg = BGK[W.bgKind](r);
   }, (W, r) => { W.v.pitch = 0.18 + r() * 0.1; W.v.zoom = 1.06; W.v.zoomW = 0.86; W.v.yawAmp = 0.5; W.lock = { roll: 0 }; }],   // 横から：アイシングと生地のさかいめ
   ripple: [(W, r) => {   // 波紋：水面の輪。いまの音が中心の輪。少し前の音ほど外の輪へ広がって、低くなる
@@ -2098,7 +2106,7 @@ const FEATURES = {
     W.L = [{ a: 1, p: P_JELLY, h: 0.75, m: 0, ...L0, k: 1, kw: 1, kp1, kp2: 6 + r() * 3, n: 150, rs, rw: 1, oy: -0.05 },
            { a: 1, p: P_JELLY2, h: 2.3 + r() * 0.4, m: 1, ...L0, k: 2, kw: 1, kp1, kp2: 0.86, n: 30 + Math.floor(r() * 14), rs, rw: 1, oy: -0.05 },
            { a: r() < 0.65 ? 1 : 0, p: P_JELLY, h: 2.7, m: 3, ...L0, k: 2, kw: 1, kp1, kp2: 0.34, n: 20, rs, rw: 1, oy: -0.05 }];
-    [W.bgKind, W.bg] = darkBg(r);
+    if (lack('sea_kurage') && r() < 0.45) { W.bgKind = 'sea'; W.bg = BGK.sea(r); } else [W.bgKind, W.bg] = darkBg(r);   // 海のクラゲがまだなら、海が出やすい
   }, (W, r) => {   // 少し上へ。下から見上げる
     W.v.pitch = -0.28 - r() * 0.15; W.v.yawAmp = 0.7; W.v.zoom = 1.08; W.L.forEach(L => { L.oy = 0.1; });
   }],
@@ -2164,17 +2172,28 @@ const RARE = ['telescope', 'kaleido', 'sailfish', 'oarfish'];   // 別のグラ�
 const RETIRED = ['fish', 'sailfish', 'oarfish'];   // もう出さない（浮いて見えるので。前に撮った場面へもどれるよう、中身は残す）
 const FEATURE_KEYS = Object.keys(FEATURES).filter(k => !RARE.includes(k) && !RETIRED.includes(k));
 // 出る順番：全部を1回ずつシャッフルした並びをつなげる（同じものが続かないように）
+const TWICE = ['uni', 'tornado', 'cylinder', 'snowflake', 'kurage'];   // レアの元になる形（分裂・ソフトクリーム・望遠鏡・万華鏡・海のクラゲ）は、ほかの2倍出る
 const makeFeatureSeq = () => { const r = mulberry(SEED * 13 + 5), seq = [];
-  for (let k = 0; k < 60; k++) { const p = shuffle(FEATURE_KEYS.filter(n => n !== 'baran' || k % 2 === 0), r); if (seq.length && p[0] === seq[seq.length - 1]) p.push(p.shift()); seq.push(...p); }   // バランは半分の回数
+  for (let k = 0; k < 60; k++) seq.push(...shuffle([...FEATURE_KEYS.filter(n => n !== 'baran' || k % 2 === 0), ...TWICE], r));   // バランは半分の回数
+  for (let i = 1; i < seq.length; i++) {   // 同じものが続けて出ない（同じ周の中でも重ならない）
+    const bad = j => seq[j] === seq[j - 1] || (j > 1 && seq[j] === seq[j - 2]) || (j + 1 < seq.length && seq[j] === seq[j + 1]) || (j + 2 < seq.length && seq[j] === seq[j + 2]);
+    if (!bad(i)) continue;
+    for (let j = i + 3; j < Math.min(seq.length, i + 40); j++) { [seq[i], seq[j]] = [seq[j], seq[i]]; if (!bad(i) && !bad(j)) break; [seq[i], seq[j]] = [seq[j], seq[i]]; }
+  }
   return seq; };
 let FEATURE_SEQ = makeFeatureSeq();
+const FP_CACHE = new Map();
 function featurePlan(loop) {   // その周の特徴的なグラフィック：曲ごとに決まった場所に1つずつ（富士山・星座は別の枠）
   if (REC && SG.key === 'fuji') return { ...REC_FP };
+  const key = SEED + '|' + SG.key + '|' + loop; if (FP_CACHE.has(key)) return FP_CACHE.get(key);   // その周の予定は、はじめに決めたまま（図鑑が埋まっても途中で変わらない）
+  const m = featurePlan0(loop); FP_CACHE.set(key, m); if (FP_CACHE.size > 400) FP_CACHE.delete(FP_CACHE.keys().next().value); return m;
+}
+function featurePlan0(loop) {
   const force = new URLSearchParams(location.search).get('feature');
   const r = mulberry(SEED * 31 + loop * 101 + 7), m = {}, n = SG.slots.length;
   const r2 = mulberry(SEED * 57 + loop * 3 + 11);
   const names = force ? force.split(',') : SG.slots.map((_, k) => FEATURE_SEQ[(loop * n + k + SG.seqOff) % FEATURE_SEQ.length])
-    .map(n => n === 'cylinder' && r2() < 0.1 ? 'telescope' : n === 'snowflake' && r2() < 0.1 ? 'kaleido' : n);
+    .map(n => n === 'cylinder' && r2() < (lack('telescope') ? 0.45 : 0.1) ? 'telescope' : n === 'snowflake' && r2() < (lack('kaleido') ? 0.45 : 0.1) ? 'kaleido' : n);
   SG.slots.forEach((sl, k) => {
     const name = names[k]; if (!name || !FEATURES[name]) return;
     const len = FEATURES[name].length, starts = len >= 3 && sl.long ? sl.long : sl.starts, ok = starts.filter(b => b + 2 * (len - 1) <= sl.last);
@@ -2202,8 +2221,8 @@ const MOTIFS = {   // いまは、曲を切りかえるきっかけの形だけ
 for (const id in MOTIFS) Object.assign(MOTIFS[id], { song: 'hoshi', zk: 'cons:' + id });
 // 和の形（3曲目）：七夕。天の川（低い帯）をはさんで、織姫（ベガ）と彦星（アルタイル）の高い星。金の線が川をわたって2つを結ぶ
 MOTIFS.tanabata = { n: '七夕', dual: 0, song: 'wa', zk: 'wa:tanabata',
-  pts: [[0.27, 0], [0.33, 0.03], [0.36, 1], [0.39, 0.03], [0.46, 0.03], [0.49, 0.3], [0.54, 0.4], [0.6, 0.34], [0.66, 0.42], [0.7, 0.3], [0.73, 0.03], [0.81, 0.03], [0.84, 0.9], [0.87, 0.03], [0.93, 0]],
-  stars: [[0.36, 1], [0.84, 1], [0.53, 0.7], [0.61, 0.55], [0.68, 0.75]], edges: [[0, 1]] };   // 低い音ほど形がにじむので、高めの音域に。川の中の小さな星は線でつながない
+  pts: [[0.31, 0], [0.38, 0.02], [0.4, 1], [0.42, 0.02], [0.49, 0.03], [0.52, 0.3], [0.57, 0.4], [0.62, 0.34], [0.67, 0.42], [0.71, 0.3], [0.74, 0.03], [0.835, 0.02], [0.855, 0.9], [0.875, 0.02], [0.93, 0]],
+  stars: [[0.4, 1, 1.9], [0.855, 1, 1.7], [0.56, 0.7], [0.63, 0.55], [0.69, 0.75]], edges: [[0, 1]] };   // 星の山は細くとがらせ（倍音の細かい高めの音域）、織姫・彦星の印は大きく。川の中の小さな星は線でつながない
 // もう出さない（七夕に交代）：星の家紋。前に撮った場面へもどれるよう残す。スペクトラムが丸い紋になり、その中の星を線で結ぶと五芒星（晴明桔梗のような「丸に星」）
 {
   const a = 0.2, circ = u => Math.sqrt(Math.max(0, 1 - ((u - 0.5) / a) ** 2)), rho = 0.78;
@@ -2337,11 +2356,11 @@ function wp(i) {
       }
       // 早回し・遅回し：ときどき（基本の変化の6%）、どこでも。2つの三角形が右向き（早回し）か左向き（遅回し）に並ぶマーク
       const basicP = !P.feature && !P.scene && !P.carried && !P.mark && !P.piano && !P.fx && (P.v.cpW || 0) < 0.5;
-      const mark = RQ ? RQ.mark || null : jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && !REC && r() < 0.06 ? (r() < 0.5 ? 'ff' : 'rew') : null;
+      const mark = RQ ? RQ.mark || null : jack || carry ? null : FORCE_MARK && basicP && i > 1 ? FORCE_MARK : basicP && !REC && r() < (lack('ff') || lack('rew') ? 0.1 : 0.06) ? (lack('ff') !== lack('rew') ? (lack('ff') ? 'ff' : 'rew') : r() < 0.5 ? 'ff' : 'rew') : null;
       // ピアノ：地平線の派生（激レア）。棒が鍵盤になり、鳴っている高さの鍵が沈む
       const hzP = basicP && Math.abs(P.v.kap) < 0.3 && (P.v.sph || 0) < 0.3 && (P.v.coilR || 0) < 0.15 && (P.v.radial || 0) < 0.2 && (P.v.trail || 0) < 0.2;
-      const piano = RQ ? !!RQ.piano : !mark && !jack && !carry && !REC && (FORCE_PIANO ? basicP && i > 1 : hzP && r() < 0.035);
-      const fx = RQ ? !!RQ.fx : !mark && !jack && !carry && !REC && !piano && (FORCE_FX ? basicP && i > 1 : hzP && r() < 0.022);   // FX：地平線の派生（激レア）
+      const piano = RQ ? !!RQ.piano : !mark && !jack && !carry && !REC && (FORCE_PIANO ? basicP && i > 1 : hzP && r() < (lack('piano') ? 0.12 : 0.035));
+      const fx = RQ ? !!RQ.fx : !mark && !jack && !carry && !REC && !piano && (FORCE_FX ? basicP && i > 1 : hzP && r() < (lack('fx') ? 0.09 : 0.022));   // FX：地平線の派生（激レア）
       if (jack) {
         JACK[jack](W, r); W.feature = JACK[jack].feature; W.fstep = JACK[jack].step; W.jack = jack;
         stagger(W, P, ['color', 'shape', 'layers', 'style', 'fx', 'cam'], r, 0.5);
@@ -2536,7 +2555,7 @@ function evalQ(c, dt, live) {
     const d = c - W.motifT; if (d < -0.02 || d > 1.2) continue;
     Q.motif = { id: W.scene === 'fuji' ? 'fuji' : W.cons, d };
     if (W.scene === 'cons') { const M = MOTIFS[W.cons], a = clamp(d / 0.08) * (d < 0.62 ? 1 : Math.max(0, 1 - (d - 0.62) / 0.45));
-      Q.cons = { id: W.cons, a, col: W.consCol || SG.lineCol, edges: M.edges, pts: M.stars.map(([u, sd]) => [u, sd, sd ? M.disp[Math.min(K - 1, Math.floor(u * K))] : 0]) }; }
+      Q.cons = { id: W.cons, a, col: W.consCol || SG.lineCol, edges: M.edges, pts: M.stars.map(([u, sd, sz]) => [u, sd, sd ? M.disp[Math.min(K - 1, Math.floor(u * K))] : 0, sz || 1]) }; }   // sz：星の印の大きさ
     break;
   }
   lastS = S;
@@ -2749,7 +2768,7 @@ function frame(now) {
   let Q;
   if (playing) {
     const c = clockNow();
-    switchTick(c); updateCurves(dt, c); motifTick(); Q = evalQ(c, dt, true); progFrame(c); sceneTick(c);
+    switchTick(c); updateCurves(dt, c); motifTick(); Q = evalQ(c, dt, true); progFrame(c); sceneTick(c); fujiTrack(c, Q);
     if (RECUI) recFrame(c);
     if (window.__camRec) window.__camRec.push([c, tc, Q.yaw, Q.pitch, Q.roll, Q.spin || 0, Q.zoom, Q.tx || 0, Q.ty || 0, Q.tz || 0, dt]);   // 確認用
   } else { idleCurves(t, dt); Q = evalQ(0, 0, false); Q.time = t; Q.L.forEach(L => { L.ra = L.rb = 0; L.rm = 0; }); }
@@ -2823,16 +2842,16 @@ $('pauseBtn').addEventListener('click', () => { if (playing) pause(); else if (d
 $('resumeBtn').addEventListener('click', () => { if (viewAspect() !== curAspect) curAspect = viewAspect(); play(); });
 
 // ---------- 図鑑：レアリティごとの欄（暗くて名前だけ）→ キャプチャーすると画像で埋まる ----------
-const FEAT_NAMES = [['dna', 'DNA'], ['hanabi', '花火'], ['kami', '噛み合わせ'], ['uni', 'うに'], ['cylinder', '円柱のらせん'], ['tornado', '竜巻'], ['tunnel', 'トンネル'], ['terrain', '山脈'],
-  ['torus', '輪の螺旋'], ['baran', 'バラン'], ['kurage', 'クラゲ'], ['gear', '歯車'], ['saturn', '土星'], ['infinity', '∞（無限）'], ['aurora', 'オーロラ'],
+const FEAT_NAMES = [['dna', 'DNA'], ['hanabi', '花火'], ['kami', 'すれちがい'], ['uni', 'うに'], ['cylinder', 'ばね'], ['tornado', '竜巻'], ['tunnel', 'トンネル'], ['terrain', '山脈'],
+  ['torus', 'ばねの輪'], ['baran', 'バラン'], ['kurage', 'クラゲ'], ['gear', '歯車'], ['saturn', '土星'], ['infinity', '無限ループ'], ['aurora', 'オーロラ'],
   ['crown', '王冠'], ['sensu', '扇'], ['sakura', '桜'], ['grid', 'グリッド'], ['snowflake', '雪の結晶'], ['galaxy', '銀河'], ['donut', 'ドーナツ'], ['ripple', '波紋']];
 const ZK_GROUPS = [
-  { n: '★ 基本の形', items: [['b:hz', '地平線'], ['b:arc', '弧'], ['b:circle', '円'], ['b:incircle', '内向きの円'], ['b:tri', '三角形'], ['b:sq', '四角形'], ['b:penta', '五角形'], ['b:hexa', '六角形'], ['b:octa', '八角形']] },
-  { n: '★★ 特徴的なグラフィック', items: [['fuji', '富士山'], ...FEAT_NAMES] },
-  { n: '★★★ レア', items: [['ff', '早回し'], ['rew', '遅回し'], ['uni_split', 'うにの分裂'],
+  { n: '★ ノーマル', items: [['b:hz', '地平線'], ['b:arc', '弧'], ['b:circle', '円'], ['b:incircle', '内向きの円'], ['b:tri', '三角形'], ['b:sq', '四角形'], ['b:penta', '五角形'], ['b:hexa', '六角形'], ['b:octa', '八角形']] },
+  { n: '★★ ちょいレア', items: [['fuji', '山'], ...FEAT_NAMES] },
+  { n: '★★★ レア', items: [['ff', '加速'], ['rew', '減速'], ['uni_split', '分裂'],
     ...FLAVOR_KEYS.map(f => ['cream_' + f, `ソフトクリーム（${{ vanilla: 'バニラ', choco: 'チョコ', strawberry: 'いちご', matcha: '抹茶', mix: 'ミックス' }[f]}）`]),
     ...Object.values(MOTIFS).filter(M => M.song !== 'retired').map(M => [M.zk, M.n])] },
-  { n: '★★★★ 激レア', items: [['piano', 'ピアノ'], ['fx', 'FX'], ['telescope', '望遠鏡'], ['uni16', 'うに16個'], ['fuji_hidden', 'かくれた富士'], ['sea_kurage', '海のクラゲ'], ['kaleido', '万華鏡']] },
+  { n: '★★★★ 激レア', items: [['piano', 'ピアノ'], ['fx', 'チャート'], ['telescope', '望遠鏡'], ['uni16', '16分裂'], ['fuji_hidden', '富士山'], ['sea_kurage', '海のクラゲ'], ['kaleido', '万華鏡']] },
 ];
 const ZK_NAME = Object.fromEntries(ZK_GROUPS.flatMap(g => g.items.map(([id, n]) => [id, n])));
 const ZK_TOTAL = Object.keys(ZK_NAME).length, OTHER_MAX = 12;
@@ -2941,6 +2960,16 @@ const wrapA = a => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
 function fujiFit() { const T = FUJI_DISP || (FUJI_DISP = toMountain(FUJI_DB)); let se = 0, mx = 0; for (let k = 0; k < K; k++) { const e = dispC[k] - T[k]; se += e * e; mx = Math.max(mx, dispC[k]); } return { rmse: Math.sqrt(se / K), mx }; }
 function fujiLike(Q) { const f = fujiFit(); return f.mx > 0.6 && f.rmse < FUJI_RMSE && wrapA(Q.yaw) < 0.08 && wrapA(Q.roll) < 0.05 && wrapA(Q.spin || 0) < 0.05 && Math.abs(Q.kap) < 0.1; }
 const FUJI_RMSE = 0.06;   // 富士山の形との差（0〜1）。小さいほど厳しい
+// 富士山（かくれた山）の撮りやすさ：山の音の前後0.5秒に押せば、山がいちばんきれいに出た瞬間を撮る（早く押したら、その瞬間まで待つ）
+let fujiBest = null;
+function fujiMotifAt(c) { if (SG.key !== 'fuji' || REC) return null; const tM = Math.floor(c / DUR) * DUR + T(15, 3) + 0.07; return Math.abs(c - tM) < 1 ? tM : Math.abs(c - tM - DUR) < 1 ? tM + DUR : null; }
+function fujiTrack(c, Q) {
+  const m = Q.motif; if (!m || m.id !== 'fuji' || m.d < -0.05 || m.d > 0.6) return;
+  if (!fujiLike(Q)) return;
+  const f = fujiFit(), tM = c - m.d;
+  if (!fujiBest || Math.abs(fujiBest.tM - tM) > 0.5 || f.rmse < fujiBest.rmse) fujiBest = { rmse: f.rmse, Q, disp: dispC.slice(), c, tM };
+}
+const waitClock = t => new Promise(res => { const f = () => (!playing || clockNow() >= t) ? res() : setTimeout(f, 30); f(); });
 function subjectsAt(c, Q) {
   const out = new Set(), add = id => { if (id && ZK_NAME[id]) out.add(id); };
   if (Q.motif) { const { id, d } = Q.motif; if (id === 'fuji') { if (d >= -0.02 && d < 0.45 && fujiLike(Q)) add('fuji_hidden'); } else if (d >= -0.02 && d < 1.0) add(MOTIFS[id].zk); }
@@ -2973,17 +3002,27 @@ let capBusy = false;
 async function capture() {
   if (!playing || !lastQ || !E || capBusy) return;
   capBusy = true;
-  const Q = lastQ, aspect = curAspect, A = ASPECTS[aspect], sids = subjectsAt(clockNow(), Q);
+  let Q = lastQ, sids = subjectsAt(clockNow(), Q), snap = null;
+  { const c0 = clockNow(), tM = fujiMotifAt(c0);   // 富士山（かくれた山）の前後0.5秒：いちばんきれいに出た瞬間を撮る
+    if (tM != null && c0 >= tM - 0.55 && c0 <= tM + 0.6 && (wp(tc).scene === 'fuji' || (tc > 0 && wp(tc - 1).scene === 'fuji'))) {
+      if (c0 < tM + 0.32) await waitClock(tM + 0.32);
+      if (fujiBest && Math.abs(fujiBest.tM - tM) < 0.1) { snap = fujiBest; Q = snap.Q; sids = [...new Set([...sids, 'fuji', 'fuji_hidden'])]; }
+      else { Q = lastQ; sids = subjectsAt(clockNow(), Q); }
+      if (!playing) { capBusy = false; return; }
+    } }
+  const aspect = curAspect, A = ASPECTS[aspect];
   const to = sids.map(id => (TRIGGERS[SG.key] || {})[id]).find(Boolean);
   if (to) switchTo(to);   // きっかけの形：次の小節の頭で、べつの曲へ（撮る処理より先に予約）
   const mk = sids.includes('ff') ? 1 : sids.includes('rew') ? -1 : 0, shifted = mk ? shiftKey(mk) : 0;   // 早回し・遅回し
   { const TW = wp(tc), cNow = clockNow();
     if (sids.includes('tornado') && TW.feature === 'tornado' && TW.v.tplain) { orbit.arm = true; orbit.i = null; orbit.dir = Math.random() < 0.5 ? -1 : 1; } }   // ふつうの竜巻：次の形のまわりを高速で
-  const bp = blueprint(clockNow());   // その場面の設計図（図鑑から、もどれるように）
+  const bp = blueprint(snap ? snap.c : clockNow());   // その場面の設計図（図鑑から、もどれるように）
   $('frame').classList.remove('shutter'); void $('frame').offsetWidth; $('frame').classList.add('shutter');
   try {
     let c = null;
-    for (const sc of RENDER ? [1] : touchy ? [1.5, 1] : [2, 1.5, 1]) { try { c = engSnapshot(E, Q, Math.round(A.w * sc), Math.round(A.h * sc)); break; } catch (e) { c = null; } }   // スマホは少し小さめ（止まって見えないように）
+    if (snap) engCurves(E, [[0, snap.disp]]);   // その瞬間の山の形で描く
+    for (const sc of RENDER ? [1] : touchy ? [1.5, 1] : [2, 1.5, 1]) { try { c = engSnapshot(E, Q, Math.round(A.w * sc), Math.round(A.h * sc)); break; } catch (e) { c = null; } }
+    if (snap) engCurves(E, [[0, dispC]]);   // スマホは少し小さめ（止まって見えないように）
     if (!c) throw new Error('snap');
     const tc2 = scaled(c, 420);
     flyToZukan(RENDER ? scaled(c, 1280).toDataURL('image/jpeg', 0.9) : tc2.toDataURL('image/jpeg', 0.8));
@@ -3004,7 +3043,7 @@ async function capture() {
       if ($('zukan').classList.contains('show')) renderZukan();
       if (to) setTimeout(() => toast(`♪「${SONGS[to].name}」の曲へ`), 1500);
       if (mk) setTimeout(() => { const sm = pendingRate ? pendingRate.semis : semis, bpm = Math.round(112 * Math.pow(2, sm / 12));
-        toast(shifted ? `${mk > 0 ? '⏩ 早回し' : '⏪ 遅回し'}：キー${sm > 0 ? '+' : ''}${sm}・テンポ${bpm}` : mk > 0 ? '⏩ これ以上は速くなりません' : '⏪ これ以上はおそくなりません'); }, to ? 3000 : 1500);
+        toast(shifted ? `${mk > 0 ? '⏩ 加速' : '⏪ 減速'}：キー${sm > 0 ? '+' : ''}${sm}・テンポ${bpm}` : mk > 0 ? '⏩ これ以上は速くなりません' : '⏪ これ以上はおそくなりません'); }, to ? 3000 : 1500);
     }, 560);
   } catch (e) { toast('キャプチャーできませんでした。もう一度お試しください'); }
   capBusy = false;
@@ -3129,6 +3168,24 @@ $('sSave').addEventListener('click', async () => {
   }
   const a = document.createElement('a'); a.href = stillURL; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setNote(touchy ? '保存しました（うまくいかないときは、画像を長押しして保存）' : '保存しました');
+});
+const HASHTAG = '#SOUNDVISUAL展';
+$('sShare').addEventListener('click', async () => {   // SNSでシェア：スマホは画像とハッシュタグを共有メニューへ。パソコン（や共有できないとき）はハッシュタグをコピー
+  if (!cur) return;
+  const t = ($('title').value.trim() ? $('title').value.trim() + ' ' : '') + HASHTAG;
+  if (touchy && navigator.canShare) {
+    const b = await ensureBlob(); if (!b) return;
+    const file = new File([b], fileName(), { type: 'image/png' });
+    if (navigator.canShare({ files: [file], text: t })) {
+      try { await navigator.share({ files: [file], text: t }); setNote('シェアしました'); return; }
+      catch (e) {
+        if (e.name === 'AbortError') { setNote('キャンセルしました'); return; }
+        if (e.name === 'NotAllowedError') { setNote('もう一度「SNSでシェア」を押してください'); return; }
+      }
+    }
+  }
+  try { await navigator.clipboard.writeText(HASHTAG); setNote(`${HASHTAG} をコピーしました。保存した画像といっしょにSNSへどうぞ`); }
+  catch (e) { setNote(`SNSにのせるときは ${HASHTAG} をつけてね`); }
 });
 
 // =====================================================
@@ -3328,6 +3385,8 @@ window.__asg = {
   curves: () => ({ disp: Array.from(dispC), db: liveDb.slice() }),
   capture, zk: () => [...ZK.keys()], openZukan, openShot, lastQ: () => lastQ,
   modes: MODES, req: id => requestSubject(id), reqSpec, REQ, get REQM() { return REQ_M; }, zkDone, ZK_NAME,
+  setHave: f => { haveFn = f || (id => ZK.has(id)); FP_CACHE.clear(); },
+  fujiFit,
   seekAbs(sec) { this.seek(sec - Math.floor(clockNow() / DUR) * DUR); },
   seek(sec) { const was = playing; if (was) stopAudio(); playing = false; clockBase = Math.floor(clockBase / DUR) * DUR + sec; resetDirector(); tc = 0; while (clockBase >= wp(tc + 1).s) tc++; if (was) { startAudio(); playing = true; } },
   jumpTo, featurePlan, FEATURE_SEQ,
