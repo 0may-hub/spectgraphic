@@ -26,7 +26,7 @@
   #frame.shutter::after { animation: shutter .38s ease-out; }
   /* 収録用（?rec=1）：16:9の枠を画面いっぱいに。ボタン・タイトル・通知・カーソルは出さない。枠の外に細い白線 */
   body.rec { background: #000; cursor: none; }
-  body.rec header, body.rec #dock, body.rec #toast, body.rec #backBtn, body.rec #startOverlay, body.rec #zukan { display: none !important; }
+  body.rec header, body.rec #dock, body.rec #toast, body.rec #backBtn, body.rec #startOverlay, body.rec #zukan, body.rec #unlock { display: none !important; }
   body.rec #frame { border-radius: 0; box-shadow: none; outline: 1px solid rgba(255,255,255,.3); outline-offset: 3px; }
   #recBlack { position: absolute; inset: 0; background: #000; pointer-events: none; z-index: 5; }
   #recMsg { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 8%;
@@ -105,6 +105,23 @@
   #zukan.detail #zkGrid { display: none; }
   #zukan.detail #zkDetail { display: block; }
   #zdBack { padding: 7px 14px; font-size: 12.5px; }
+  #zdReq { display: block; margin: 8px auto 0; }
+  #zdReq[hidden] { display: none; }
+  .zmodes { margin: 12px 0 4px; }
+  .zmodes h3 { font-size: 12.5px; letter-spacing: .16em; font-weight: 600; margin: 4px 0 8px; display: flex; align-items: baseline; gap: 10px; }
+  .zmodes h3 small { font-weight: 400; opacity: .55; font-size: 11px; letter-spacing: .04em; }
+  .zmRow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .zm { padding: 11px 4px; border-radius: 999px; border: 1px solid rgba(255,255,255,.3); background: rgba(9,15,38,.5); color: var(--ink); font-size: 13px; letter-spacing: .04em; }
+  .zm.on { background: linear-gradient(90deg, #ff5f6d, #ffc371, #7cf29a, #5ec8ff, #b18cff); color: #0b1026; border-color: transparent; font-weight: 700; }
+  .zmNote { font-size: 11.5px; opacity: .7; margin: 8px 0 0; letter-spacing: .04em; }
+  .zmLock { font-size: 11.5px; opacity: .55; margin: 4px 0 0; letter-spacing: .04em; }
+  #unlock { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(4,7,18,.6); padding: 24px; }
+  #unlock.show { display: flex; }
+  #unlock .ubox { max-width: 360px; width: 100%; background: #0d1430; border: 1px solid #ffd66b; border-radius: 16px; padding: 22px 20px 18px; text-align: center; box-shadow: 0 0 40px rgba(255,214,107,.25); }
+  #unlock b { display: block; font-size: 18px; letter-spacing: .14em; color: #ffd66b; }
+  #unlock p { font-size: 14px; line-height: 1.8; margin: 12px 0 16px; letter-spacing: .04em; }
+  #unlock p small { display: block; font-size: 12px; opacity: .7; margin-top: 4px; }
+  #unlock .row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; }
   #zdImg { display: block; max-width: 100%; max-height: 46vh; margin: 12px auto 8px; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
   .zdCap { text-align: center; margin-bottom: 10px; }
   .zdCap b { font-size: 15px; letter-spacing: .12em; font-weight: 600; display: block; }
@@ -242,6 +259,7 @@
         <img id="zdImg" alt="">
         <div class="zdCap"><b id="zdName"></b><small id="zdDate"></small></div>
         <button class="primary" id="zdGo" hidden>▶ この場面へもどる</button>
+        <button class="primary" id="zdReq" hidden>★ これを呼ぶ（リクエスト）</button>
         <div id="sheet">
           <input id="title" maxlength="24" placeholder="タイトル（なしでもOK・画像の左下に入ります）" enterkeyhint="done" autocomplete="off">
           <div class="btns">
@@ -285,6 +303,13 @@
   <div class="row"><button class="ghost" id="gvClose">閉じる</button><button class="ghost" id="gDel" hidden>この投稿を消す</button></div>
 </div>
 <div id="toast"></div>
+<div id="unlock" role="dialog" aria-modal="true" aria-labelledby="unlockT">
+  <div class="ubox">
+    <b id="unlockT">図鑑コンプリート！</b>
+    <p>特別なモードが3つ解放されました<small>オール16分裂・ゲーミング・リクエスト<br>図鑑のいちばん上で、いくつでも同時にえらべます</small></p>
+    <div class="row"><button class="primary" id="unlockGo">図鑑でえらぶ</button><button class="ghost" id="unlockLater">あとで</button></div>
+  </div>
+</div>
 
 <script>
 // =====================================================

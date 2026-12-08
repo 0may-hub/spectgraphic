@@ -33,15 +33,22 @@ const M4 = {
 };
 const rgb = h => hex2(h).map(v => v / 255);
 const lum3 = c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+const hueRot = (c, a) => { const cs = Math.cos(a), sn = Math.sin(a) * 0.57735, m = (c[0] + c[1] + c[2]) / 3 * (1 - cs);   // 色相を回す（灰色の軸のまわり）
+  return [clamp(c[0] * cs + (c[2] - c[1]) * sn + m), clamp(c[1] * cs + (c[0] - c[2]) * sn + m), clamp(c[2] * cs + (c[1] - c[0]) * sn + m)]; };
 const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 // ---------- シェーダー ----------
 const GLSL_CURVE = `
 uniform highp sampler2D tC;
 uniform int uRA, uRB;
-uniform float uRM, uMir;
-float rc(float u, int row) { float x = clamp(u, 0., 1.) * 479.; float i = floor(x); int a = int(i); int b = min(a + 1, 479);
+uniform float uRM, uMir, uFold, uFM, uFW;
+float rc0(float u, int row) { float x = clamp(u, 0., 1.) * 479.; float i = floor(x); int a = int(i); int b = min(a + 1, 479);
   return mix(texelFetch(tC, ivec2(a, row), 0).r, texelFetch(tC, ivec2(b, row), 0).r, x - i); }
+float rc(float u, int row) {   // 折りたたみ（雪の結晶・銀河・万華鏡）：腕ごとに、低い音から高い音まで
+  float a = rc0(u, row);
+  if (uFW > 0.) { float f = fract(clamp(u, 0., .99999) * uFold); a = mix(a, rc0(uFM > .5 ? 1. - abs(2. * f - 1.) : f, row), uFW); }
+  return a;
+}
 float cv(float u) {
   float a = rc(u, uRA);
   if (uMir > 0.) a = mix(a, rc(abs(2. * u - 1.), uRA), uMir);
@@ -79,9 +86,11 @@ uniform float uN, uSm, uH, uDual, uW, uSegA, uSegP, uSegF, uRound, uCap, uPeak, 
 uniform vec3 uC0, uC1, uCapC, uPeakC;
 uniform float uA, uFlat, uRefl, uFloorY, uRLen, uRipK, uTaper, uBase, uOcc, uOccR;
 uniform vec3 uOccC, uEye;
+uniform float uGame, uGT;
 out vec4 o;
 ${GLSL_CURVE}
 float hsh(float k) { return fract(sin(k * 127.1 + 311.7) * 43758.5453); }
+vec3 hue3(float h) { return clamp(abs(fract(h + vec3(0., 2. / 3., 1. / 3.)) * 6. - 3.) - 1., 0., 1.); }
 void main() {
   float x = vU * uN + uShift, bi = floor(x), uc = (bi + .5 - uShift) / uN;
   float v = uSm <= 0. ? cv(uc) : uSm >= 1. ? cv(vU) : mix(cv(uc), cv(vU), uSm);
@@ -108,6 +117,8 @@ void main() {
   float under = clamp((top - ay) / fy + .5, 0., 1.);
   body *= under * step(.002, v + uBase);
   vec3 col = uFlat > .5 ? uC1 : mix(uC0, uC1, clamp(ay / uH, 0., 1.));
+  vec3 rb = hue3(vU * 1.25 - uGT), gC0 = mix(uC0, rb * .62, uGame), gC1 = mix(uC1, mix(rb, vec3(1.), .2), uGame);   // ゲーミング：虹色が流れる
+  if (uGame > 0.) { float hh = uFlat > .5 ? 1. : clamp(ay / uH, 0., 1.); col = mix(col, mix(gC0, gC1, hh), uGame); }
   float capL = mix(.62 - pow(hsh(bi), 3.) * .3 - hsh(bi * 3.7) * .06, .62, uSm) * uH;
   col = mix(col, uCapC, uCap * (1. - uFlat) * smoothstep(capL - fy, capL + fy, ay));
   float tip = uTip * ax * under * clamp((ay - (top - 2.2 * uPx * fy)) / fy + .5, 0., 1.) * step(.002, v);
@@ -118,8 +129,8 @@ void main() {
   col *= uShade;
   vec4 res = vec4(col * ab, ab);
   float spn = uSpine * clamp((2.6 * uPx * fy - ay) / fy + .5, 0., 1.);
-  res = vec4(uC0 * spn, spn) + res * (1. - spn);
-  res = vec4(uC1 * tip, tip) + res * (1. - tip);
+  res = vec4(gC0 * spn, spn) + res * (1. - spn);
+  res = vec4(gC1 * tip, tip) + res * (1. - tip);
   res = vec4(uPeakC * pk, pk) + res * (1. - pk);
   if (uRefl > 0.) {
     float dd = uFloorY - vW.y;
@@ -457,6 +468,15 @@ function cpLayout(n, asp, p = 1) {   // p：いちばん新しい分裂の進み
   }
   return { s: B.s + (A.s - B.s) * e, pos, a };
 }
+const DONUT = new Map();
+function donutTh(part, T, Rm, rt) {   // ドーナツのらせん：内側の細い輪でも、棒の間隔がそろうように角度を進める
+  const key = part + '|' + T.toFixed(3); let a = DONUT.get(key); if (a) return a;
+  a = new Float32Array(SAMP); const w = new Float32Array(SAMP); let s = 0;
+  for (let i = 0; i < SAMP; i++) { const u = i / (SAMP - 1), ph = part ? 2 * Math.PI - 0.2 - (Math.PI - 0.4) * u : -0.2 + (Math.PI + 0.4) * u; w[i] = 1 / (Rm + rt * Math.cos(ph)); }
+  for (let i = 1; i < SAMP; i++) { s += 0.5 * (w[i] + w[i - 1]); a[i] = s; }
+  for (let i = 0; i < SAMP; i++) a[i] *= TAU_E * T / s;
+  DONUT.set(key, a); return a;
+}
 function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さの倍率]
   const o = KOUT, R = 0.55, pl = Q.pulse || 0, tm = Q.time || 0;
   if (k === 1) {   // クラゲの傘：らせん状に棒がならび、ふちに向かって長く（ひだ）
@@ -542,6 +562,28 @@ function kindAt(Q, LL, k, i, u, lr, j) {   // [x, y, z, nx, ny, nz, 棒の長さ
     const first = j > 0 && Math.round(u * (SAMP - 1)) % ((SAMP - 1) / NC) === 0;
     const op = f ? f[(first ? j - 1 : j) * 2] : 0, dir = f ? f[j * 2 + 1] : 1, show = part === 2 || first ? 0 : (part === 0) === (dir > 0) ? 1 : 0;
     o[0] = x; o[1] = op; o[2] = 0; o[3] = 0; o[4] = dir > 0 ? 1 : -1; o[5] = 0; o[6] = show * 0.16 / (HW * (Q.bar || 1) * (LL.h || 1));
+  } else if (k === 18) {   // 雪の結晶：腕（6本）にそって外へ行き（左の枝）、もどる（右の枝）。枝は腕から60度、外向き。腕ごとに低い音（中心）→高い音（先）
+    const A = Math.max(3, Math.round(LL.kp1 || 6)), S = 2 * A, f = Math.min(S - 1e-6, u * S), sg = Math.floor(f), t = f - sg, back = sg & 1;
+    const rp = back ? 1 - t : t, Rr = LL.kp2 || 0.62, r0 = 0.07, rr = r0 + (Rr - r0) * rp, a = TAU_E * (sg >> 1) / A + lr, dx = Math.sin(a), dy = Math.cos(a), sb = back ? -1 : 1;
+    o[0] = rr * dx; o[1] = rr * dy; o[2] = 0; o[3] = 0.5 * dx - 0.866 * sb * dy; o[4] = 0.5 * dy + 0.866 * sb * dx; o[5] = 0;
+    o[6] = smooth01(0.01, 0.1, rp) * (1 - smooth01(0.93, 1, rp)) * (0.22 + 0.78 * Math.pow(Math.sin(Math.PI * Math.min(1, rp * 1.08)), 0.75));
+  } else if (k === 19) {   // 銀河：円盤（水平）の上の、うずまきの腕（2本）。棒は腕に垂直（両側へ）。中心は低い音
+    const A = Math.max(1, Math.round(LL.kp1 || 2)), f = Math.min(A - 1e-6, u * A), t = f - Math.floor(f), Wn = LL.kp2 || 0.8, r0 = 0.05, Rr = 0.82;
+    const rr = r0 + (Rr - r0) * Math.pow(t, 0.85), th = TAU_E * Math.floor(f) / A + TAU_E * Wn * t + lr, c = Math.cos(th), sn = Math.sin(th);
+    const dr = (Rr - r0) * 0.85 * Math.pow(Math.max(t, 1e-3), -0.15), dth = TAU_E * Wn, tx = dr * c - rr * dth * sn, tz = dr * sn + rr * dth * c, tl = Math.hypot(tx, tz) || 1;
+    let nx = -tz / tl, nz = tx / tl; if (nx * c + nz * sn < 0) { nx = -nx; nz = -nz; }
+    o[0] = rr * c; o[1] = 0.012 * Math.sin(5 * th + tm * 0.7) * t; o[2] = rr * sn; o[3] = nx; o[4] = 0; o[5] = nz;
+    o[6] = (0.3 + 0.7 * Math.pow(1 - t, 1.3)) * smooth01(0, 0.025, t) * (1 - smooth01(0.95, 1, t));
+  } else if (k === 20) {   // ドーナツ：輪（トーラス）の表面をらせんでおおう。上半分はアイシング（kp1=0）、下半分は生地（kp1=1）。棒は面に垂直（上・外・内・下、すべての向き）
+    const Rm = 0.5, rt = 0.25, part = (LL.kp1 || 0) > 0.5 ? 1 : 0, T = LL.kp2 || 7, th0 = donutTh(part, T, Rm, rt);
+    const ph = part ? 2 * Math.PI - 0.2 - (Math.PI - 0.4) * u : -0.2 + (Math.PI + 0.4) * u, th = th0[i] + lr, cf = Math.cos(ph), sf = Math.sin(ph), ct = Math.cos(th), st = Math.sin(th);
+    o[0] = (Rm + rt * cf) * ct; o[1] = rt * sf; o[2] = (Rm + rt * cf) * st; o[3] = cf * ct; o[4] = sf; o[5] = cf * st; o[6] = smooth01(0, 0.012, u) * (1 - smooth01(0.988, 1, u));
+  } else if (k === 21) {   // 波紋：水面の輪。棒は上へ（少し外へ）
+    const Rr = LL.kp2 || 0.3, ph = TAU_E * u + lr, cp = Math.cos(ph), sp = Math.sin(ph), nl = Math.hypot(0.12, 1);
+    o[0] = Rr * cp; o[1] = 0; o[2] = Rr * sp; o[3] = 0.12 * cp / nl; o[4] = 1 / nl; o[5] = 0.12 * sp / nl; o[6] = 1;
+  } else if (k === 22) {   // 万華鏡の輪：正面の円。スペクトラムを折りたたんで、鏡のように並べる
+    const Rr = LL.kp2 || 0.7, th = TAU_E * u + lr, sx = Math.sin(th), cy = Math.cos(th);
+    o[0] = Rr * sx; o[1] = Rr * cy; o[2] = 0; o[3] = sx; o[4] = cy; o[5] = 0; o[6] = 1;
   } else if (k === 14) {   // 桜：5まいの花びら（先に小さな切れこみ）から外向きの棒
     const R = LL.kp2 || 0.5, th = TAU_E * u + lr, rr = th => { const sv = Math.abs(Math.sin(2.5 * th)), fr = (2.5 * th / Math.PI) % 1, nt = Math.exp(-(((fr - 0.5) / 0.045) ** 2));
       return R * (0.42 + 0.58 * Math.pow(sv, 0.55) - 0.16 * nt); };
@@ -693,7 +735,7 @@ function camOf(Q, shapes, asp) {
   // 地平線のときはポスターと同じ：横幅いっぱい・地平線を画面の決まった高さに
   const dW = 1 / (0.967 * asp * tf);
   const dS = Math.max(halfW / (asp * tf), halfH / tf) / 0.86;
-  let d = (dW + (dS - dW) * (1 - hz)) / Q.zoom / (asp < 1 ? 1 + 0.22 * hz : 1);   // 縦長の地平線はポスターと同じく少し大きく
+  let d = (dW + (dS - dW) * (1 - hz)) / Q.zoom / (asp > 1 ? Q.zoomW || 1 : 1) / (asp < 1 ? 1 + 0.22 * hz : 1);   // zoomW：横長だけの寄り引き（上から見る円盤は、奥行きのぶん縦にはみ出すので）   // 縦長の地平線はポスターと同じく少し大きく
   const tgt = [(cx * (1 - fk) + 0 * fk) * (1 - hz) + Q.tx, (cyy * (1 - fk) + (Q.fitCy || 0) * fk) * (1 - hz) + Q.ty, (cz * (1 - fk)) * (1 - hz) + Q.tz];
   if (Q.fly > 0) d += (Q.flyD - d) * Q.fly;
   const yaw = Q.yaw, pit = clamp(Q.pitch, -PI_H, PI_H);   // 真上・真下からも見られる（望遠鏡をまっすぐのぞく）
@@ -768,6 +810,7 @@ function engRender(E, Q, W, H, target) {
   gl.uniform1f(U.uN, Q.count); gl.uniform1f(U.uSm, Q.smooth); gl.uniform1f(U.uMir, Q.mirror); gl.uniform1f(U.uDual, Q.dual);
   gl.uniform1f(U.uW, Q.width); gl.uniform1f(U.uSegA, Q.segA); gl.uniform1f(U.uSegP, Q.segP); gl.uniform1f(U.uSegF, Q.segF); gl.uniform1f(U.uRound, Q.round);
   gl.uniform1f(U.uTip, Q.tip); gl.uniform1f(U.uFill, Q.fill); gl.uniform1f(U.uSpine, Q.spine || 0); gl.uniform1f(U.uBeam, Q.beam || 0);
+  gl.uniform1f(U.uGame, clamp(Q.game || 0)); gl.uniform1f(U.uGT, (Q.time || 0) * 0.22); gl.uniform1f(U.uFW, 0);   // ゲーミング（虹色）
   gl.uniform1f(U.uTaper, Q.taper || 0); gl.uniform1f(U.uBase, Q.base || 0); gl.uniform3fv(U.uEye, cam.eye);
   const capC = BG.cap, ripK = 1000 / (2 * cam.d * cam.tf);
   const I = M4.id(), MIR = M4.mirrorY(floorY);
@@ -803,7 +846,10 @@ function engRender(E, Q, W, H, target) {
     gl.uniform1i(U.uRA, o.ra ?? L.ra); gl.uniform1i(U.uRB, o.rb ?? L.rb); gl.uniform1f(U.uRM, o.rm ?? L.rm); gl.uniform1f(U.uShift, L.us || 0); gl.uniform1f(U.uShade, o.shade ?? 1);
     gl.uniform1f(U.uH, HW * Q.bar * L.h * (L.sc ?? 1) * (o.hm || 1)); gl.uniform1f(U.uEnv, o.env || 1); gl.uniform1f(U.uPad, HW * 0.06);
     gl.uniform1f(U.uLen, sh.len); gl.uniform3fv(U.uOff, o.off || [0, 0, 0]); gl.uniform1f(U.uW, Q.width * (L.wd || 1)); gl.uniform1f(U.uXA, L.k === 17 ? 1 : 0);
-    const c0 = o.c0 || (o.swap ? mixC3(L.c1, L.c0, 0.35) : L.c0), c1 = o.c1 || (o.swap ? mixC3(L.c0, L.c1, 0.35) : L.c1);   // 分裂したものは色を少し入れかえる（合体のときは、それぞれの色）
+    let c0 = o.c0 || (o.swap ? mixC3(L.c1, L.c0, 0.35) : L.c0), c1 = o.c1 || (o.swap ? mixC3(L.c0, L.c1, 0.35) : L.c1);
+    if ((L.hw || 0) > 0.003) { const ha = (Q.time || 0) * 0.45 + j * 2.1; c0 = mixC3(c0, hueRot(c0, ha), L.hw); c1 = mixC3(c1, hueRot(c1, ha), L.hw); }   // 万華鏡：色がゆっくり回る
+    const kf = L.k === 18 || L.k === 19 || L.k === 22 ? clamp(L.kw || 0) : 0;   // 雪の結晶・銀河・万華鏡：スペクトラムを腕ごとに折りたたむ
+    gl.uniform1f(U.uFW, kf); if (kf > 0) { gl.uniform1f(U.uFold, Math.max(1, Math.round(L.kp1 || (L.k === 19 ? 2 : 6)))); gl.uniform1f(U.uFM, L.k === 19 ? 0 : 1); }   // 分裂したものは色を少し入れかえる（合体のときは、それぞれの色）
     gl.uniform1f(U.uTaper, clamp((Q.taper || 0) + (L.tp || 0))); gl.uniform1f(U.uBase, (Q.base || 0) + (L.bs || 0));
     gl.uniform3fv(U.uC0, c0); gl.uniform3fv(U.uC1, c1); gl.uniform3fv(U.uCapC, capC);
     gl.uniform3fv(U.uPeakC, dark > 0.5 ? mixC3(c1, [1, 1, 1], 0.5) : c1);
@@ -825,8 +871,8 @@ function engRender(E, Q, W, H, target) {
       const list = [];
       for (let k = Math.ceil(nT); k >= 1; k--) {
         const tm = Q.trailMode || 0, z = -Q.trailDir * k * Q.trailDz * (1 - tm), a = L.a * Math.min(1, nT - k + 1) * Math.pow(1 - k / (TN + 2), 1.2 + tm * 1.8) * (1 - 0.45 * tm);
-        const sc = 1 + tm * k * (Q.trailExp || 0.05), cx = L.ox || 0, cy = L.oy || 0;
-        const m = M4.id(); m[0] = m[5] = m[10] = sc; m[12] = cx * (1 - sc); m[13] = cy * (1 - sc);
+        const sc = 1 + tm * k * (Q.trailExp || 0.05), sy = Math.pow(sc, Q.trailSy || 1), cx = L.ox || 0, cy = L.oy || 0;   // trailSy：広がった輪ほど低く（波紋）
+        const m = M4.id(); m[0] = m[10] = sc; m[5] = sy; m[12] = cx * (1 - sc); m[13] = cy * (1 - sy);
         const p = M4.xf(VP, [cx, cy, z]); list.push({ k, z, a, m, depth: p[2] });
       }
       list.sort((p, q) => q.depth - p.depth);
@@ -844,7 +890,7 @@ function engRender(E, Q, W, H, target) {
   // 花火：咲いた瞬間の音の形が、広がって、落ちながら消えていく
   if (Q.bursts && Q.bursts.length) {
     gl.uniform1f(U.uMir, 1); gl.uniform1f(U.uSm, 0); gl.uniform1f(U.uTip, 0); gl.uniform1f(U.uFill, 1); gl.uniform1f(U.uSpine, 0); gl.uniform1f(U.uBeam, 0); gl.uniform1f(U.uDual, 0); gl.uniform1f(U.uXA, 0);
-    gl.uniform1f(U.uSegP, 2.4); gl.uniform1f(U.uSegF, 0.45); gl.uniform1f(U.uTaper, 0); gl.uniform1f(U.uBase, 0); gl.uniform1f(U.uOcc, 0);
+    gl.uniform1f(U.uSegP, 2.4); gl.uniform1f(U.uSegF, 0.45); gl.uniform1f(U.uTaper, 0); gl.uniform1f(U.uBase, 0); gl.uniform1f(U.uOcc, 0); gl.uniform1f(U.uFW, 0);
     const sh = shapes[0], l0 = Q.L[0].sc || 1;
     for (const b of Q.bursts) {
       gl.uniform1f(U.uN, b.n); gl.uniform1f(U.uW, b.w); gl.uniform1f(U.uSegA, b.seg); gl.uniform1f(U.uRound, b.seg);
